@@ -104,6 +104,67 @@ def merge_flag_into_img_pos(folder_path, image_name, flag):
     return json_path
 
 
+def read_img_pos_entry(folder_path, image_name):
+    """读取 img_pos.json 中指定图片的首个配置项。"""
+    json_path = os.path.join(folder_path, "img_pos.json")
+    if not os.path.isfile(json_path):
+        return {}
+    try:
+        with open(json_path, "r", encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise ValueError("读取 img_pos.json 失败：%s" % error)
+    if not isinstance(data, list):
+        raise ValueError("读取 img_pos.json 失败：根节点必须是列表")
+    for entry in data:
+        if isinstance(entry, dict) and entry.get("name") == image_name:
+            return dict(entry)
+    return {}
+
+
+def update_img_pos_entry(folder_path, image_name, updates):
+    """更新 img_pos.json 中指定图片的配置项，updates 值为 None 时移除字段。"""
+    json_path = os.path.join(folder_path, "img_pos.json")
+    entries = []
+    if os.path.isfile(json_path):
+        try:
+            with open(json_path, "r", encoding="utf-8-sig") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError) as error:
+            raise ValueError("读取 img_pos.json 失败：%s" % error)
+        if not isinstance(data, list):
+            raise ValueError("读取 img_pos.json 失败：根节点必须是列表")
+        entries = [item for item in data if isinstance(item, dict)]
+
+    entry = None
+    for candidate in entries:
+        if candidate.get("name") == image_name:
+            entry = candidate
+            break
+    if entry is None:
+        entry = {
+            "name": image_name,
+            "real_pos": [],
+            "click_pos": [],
+            "flag": "",
+        }
+        entries.append(entry)
+
+    for key, value in updates.items():
+        if value is None:
+            entry.pop(key, None)
+        else:
+            entry[key] = value
+
+    try:
+        with open(json_path, "w", encoding="utf-8") as handle:
+            json.dump(entries, handle, ensure_ascii=False, indent=4)
+            handle.write("\n")
+    except OSError as error:
+        raise OSError("写入 img_pos.json 失败：%s" % error)
+    return json_path
+
+
 def remove_img_pos_entry(folder_path, image_name):
     """从目录 img_pos.json 移除同名条目；文件不存在或损坏时保持原样。"""
     json_path = os.path.join(folder_path, "img_pos.json")

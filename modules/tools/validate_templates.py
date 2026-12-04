@@ -101,6 +101,55 @@ def validate_folder(folder, strict=False):
 
         real_pos = entry.get("real_pos", [])
         click_pos = entry.get("click_pos", [])
+        threshold = entry.get("threshold")
+        if threshold is not None:
+            if (
+                isinstance(threshold, bool)
+                or not isinstance(threshold, (int, float))
+                or not 0.0 <= float(threshold) <= 1.0
+            ):
+                errors.append(
+                    f"{name}: threshold must be a number from 0.0 to 1.0"
+                )
+        if entry.get("strict_match") is True:
+            for key in ("pixel_threshold", "edge_threshold"):
+                value = entry.get(key)
+                if value is not None and (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not 0.0 <= float(value) <= 1.0
+                ):
+                    errors.append(
+                        f"{name}: {key} must be a number from 0.0 to 1.0"
+                    )
+            text_region = entry.get("text_region")
+            if text_region is not None and (
+                not isinstance(text_region, list)
+                or len(text_region) != 4
+                or any(
+                    isinstance(value, bool)
+                    or not isinstance(value, int)
+                    for value in text_region
+                )
+                or text_region[0] < 0
+                or text_region[1] < 0
+                or text_region[2] <= 0
+                or text_region[3] <= 0
+            ):
+                errors.append(
+                    f"{name}: text_region must be [x, y, width, height]"
+                )
+            text_similarity_threshold = entry.get(
+                "text_similarity_threshold"
+            )
+            if text_similarity_threshold is not None and (
+                isinstance(text_similarity_threshold, bool)
+                or not isinstance(text_similarity_threshold, (int, float))
+                or not 0.0 <= float(text_similarity_threshold) <= 1.0
+            ):
+                errors.append(
+                    f"{name}: text_similarity_threshold must be a number from 0.0 to 1.0"
+                )
         if real_pos and not is_point(real_pos):
             errors.append(f"{name}: real_pos must be [] or [x, y]")
         if click_pos and not is_point_list(click_pos):

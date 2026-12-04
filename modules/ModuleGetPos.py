@@ -5,6 +5,7 @@
 
 # from cv2 import cv2
 import cv2
+from math import isfinite
 from numpy import int32, float32
 
 from modules.ModuleGetConfig import ReadConfigFile
@@ -20,7 +21,8 @@ class GetPosByTemplateMatch:
 
     @staticmethod
     def get_pos_by_template(
-        screen_capture, target_pic, debug_status, start_index=0, candidate_indices=None
+        screen_capture, target_pic, debug_status, start_index=0, candidate_indices=None,
+        template_thresholds=None, template_validation=None,
     ):
         """
         模板匹配，速度快，但唯一的缺点是，改变目标窗体后，必须重新截取模板图片才能正确匹配
@@ -47,9 +49,16 @@ class GetPosByTemplateMatch:
                                                           target_pic[i],
                                                           screen_width,
                                                           screen_high,
-                                                          val,
+                                                          GetPosByTemplateMatch._get_template_threshold(
+                                                              i, val, template_thresholds
+                                                          ),
                                                           debug_status,
-                                                          i)
+                                                          i,
+                                                          validation=(
+                                                              template_validation.get(i)
+                                                              if template_validation
+                                                              else None
+                                                          ))
             if pos is not None:
                 if debug_status:
                     if other_setting[5]:
@@ -59,7 +68,25 @@ class GetPosByTemplateMatch:
         return pos, i
 
     @staticmethod
-    def template_matching(img_src, template, screen_width, screen_height, val, debug_status, i):
+    def _get_template_threshold(index, default_threshold, template_thresholds):
+        if not template_thresholds:
+            return default_threshold
+        if isinstance(template_thresholds, dict):
+            threshold = template_thresholds.get(index)
+        else:
+            try:
+                threshold = template_thresholds[index]
+            except (IndexError, KeyError, TypeError):
+                return default_threshold
+        if isinstance(threshold, (int, float)):
+            return min(1.0, max(0.0, float(threshold)))
+        return default_threshold
+
+    @staticmethod
+    def template_matching(
+        img_src, template, screen_width, screen_height, val, debug_status, i,
+        validation=None,
+    ):
         """获取坐标"""
         # img_src = cv2.cvtColor(img_src, cv2.COLOR_BGR2GRAY)
         # template = cv2.cvtColor(template, cv2.COLOR_BGR2GRAY)
@@ -71,13 +98,113 @@ class GetPosByTemplateMatch:
             res = cv2.matchTemplate(img_src, template, cv2.TM_CCOEFF_NORMED)
             min_val, max_val, min_loc, max_loc = cv2.minMaxLoc(res)  # 最小匹配度，最大匹配度，最小匹配度的坐标，最大匹配度的坐标
             if debug_status:
-                print(f"<br>第 [ {i+1} ] 张图片，匹配分数：[ {round(max_val,2)} ]")
+                print(
+                    f"<br>第 [ {i+1} ] 张图片，匹配分数：[ {round(max_val,4)} ]"
+                    f"，阈值：[ {round(val,4)} ]"
+                )
             if max_val >= val:  # 计算相对坐标
+                if validation:
+                    patch = img_src[
+                        max_loc[1]:max_loc[1] + img_tmp_height,
+                        max_loc[0]:max_loc[0] + img_tmp_width,
+                    ]
+                    if patch.shape[:2] != template.shape[:2]:
+                        if debug_status:
+                            print("<br>严格匹配失败：候选区域尺寸与模板不一致")
+                        return None
+
+                    patch_gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) if patch.ndim == 3 else patch
+                    template_gray = cv2.cvtColor(template, cv2.COLOR_BGR2GRAY) if template.ndim == 3 else template
+
+                    patch_gray = cv2.resize(
+                        patch_gray,
+                        (template_gray.shape[1], template_gray.shape[0]),
+                        interpolation=cv2.INTER_AREA,
+                    )
+                    patch_gray = cv2.normalize(
+                        patch_gray, None, 0, 255, cv2.NORM_MINMAX
+                    )
+                    template_gray = cv2.normalize(
+                        template_gray, None, 0, 255, cv2.NORM_MINMAX
+                    )
+
+                    pixel_difference = float(
+                        cv2.absdiff(patch_gray, template_gray).mean() / 255.0
+                    )
+                    pixel_limit = float(validation.get("pixel_threshold", 0.08))
+
+                    patch_edges = cv2.Canny(patch_gray, 50, 150)
+                    template_edges = cv2.Canny(template_gray, 50, 150)
+                    edge_overlap = float(
+                        cv2.countNonZero(cv2.bitwise_and(patch_edges, template_edges))
+                    ) / float(
+                        cv2.countNonZero(cv2.bitwise_or(patch_edges, template_edges)) + 1
+                    )
+                    edge_limit = float(validation.get("edge_threshold", 0.5))
+
+                    if debug_status:
+                        print(
+                            f"<br>严格匹配像素差异：[ {round(pixel_difference,4)} ]"
+                            f"，像素上限：[ {round(pixel_limit,4)} ]"
+                            f"，边缘重合：[ {round(edge_overlap,4)} ]"
+                            f"，边缘下限：[ {round(edge_limit,4)} ]"
+                        )
+                    if pixel_difference > pixel_limit or edge_overlap < edge_limit:
+                        return None
+
+                    text_region = validation.get("text_region")
+                    if text_region:
+                        text_score = GetPosByTemplateMatch._text_region_score(
+                            patch_gray, template_gray, text_region
+                        )
+                        text_limit = float(
+                            validation.get("text_similarity_threshold", 0.80)
+                        )
+                        if debug_status:
+                            print(
+                                f"<br>文字区域匹配分数：[ {round(text_score or 0.0,4)} ]"
+                                f"，阈值：[ {round(text_limit,4)} ]"
+                            )
+                        if text_score is None or text_score < text_limit:
+                            return None
+
                 position = [int(screen_width / img_src_width * (max_loc[0] + img_tmp_width / 2)),
                             int(screen_height / img_src_height * (max_loc[1] + img_tmp_height / 2))]
                 return position
             else:
                 return None
+
+    @staticmethod
+    def _text_region_score(candidate, template, region):
+        if (
+            not isinstance(region, (list, tuple))
+            or len(region) != 4
+            or any(
+                isinstance(value, bool) or not isinstance(value, int)
+                for value in region
+            )
+        ):
+            return None
+        x, y, width, height = region
+        if (
+            x < 0
+            or y < 0
+            or width <= 0
+            or height <= 0
+            or x + width > template.shape[1]
+            or y + height > template.shape[0]
+        ):
+            return None
+        candidate_region = candidate[y:y + height, x:x + width]
+        template_region = template[y:y + height, x:x + width]
+        if candidate_region.shape != template_region.shape:
+            return None
+        score = cv2.matchTemplate(
+            candidate_region, template_region, cv2.TM_CCOEFF_NORMED
+        ).max()
+        if not isfinite(float(score)):
+            return None
+        return float(score)
 
 
 class GetPosBySiftMatch:

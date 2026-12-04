@@ -16,7 +16,7 @@ from time import sleep
 import urllib.request
 
 import PyQt5.QtCore
-from PyQt5.QtGui import QIcon
+from PyQt5.QtGui import QIcon, QTextCursor
 from PyQt5.QtWidgets import QMainWindow, QApplication, QFileDialog
 from pynput.mouse import Listener
 from win32gui import GetClientRect, GetParent, IsWindow, ScreenToClient, WindowFromPoint
@@ -184,6 +184,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.btn_resume.clicked.connect(self.__on_clicked_btn_resume)
         self.btn_stop.clicked.connect(self.__on_clicked_btn_cancel)
         self.btn_exit.clicked.connect(self.__on_clicked_exit)
+        self.log_clear_btn.clicked.connect(lambda: self._clear_run_log(""))
+        self.log_copy_btn.clicked.connect(self._copy_run_log)
         self.select_target_path_mode_combobox.currentIndexChanged.connect(
             lambda: self.select_target_path_mode_btn_enable(self.select_target_path_mode_combobox.currentIndex()))
         self.btn_select_handle.clicked.connect(self.__on_click_btn_select_handle)
@@ -234,13 +236,21 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         text = "".join(self._log_buffer)
         self._log_buffer = []
         self._log_pending_chars = 0
+        auto_scroll = self.log_follow.isChecked()
+        scrollbar = self.run_log.verticalScrollBar()
+        old_scroll_value = scrollbar.value()
         cursor = self.run_log.textCursor()
+        if auto_scroll:
+            cursor.movePosition(QTextCursor.End)
         try:
             cursor.insertHtml(text)
         except Exception:
             cursor.insertText(text)
         self.run_log.setTextCursor(cursor)
-        self.run_log.ensureCursorVisible()
+        if auto_scroll:
+            scrollbar.setValue(scrollbar.maximum())
+        else:
+            scrollbar.setValue(old_scroll_value)
         if not self._log_buffer:
             self._log_timer.stop()
 
@@ -249,6 +259,11 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self._log_pending_chars = 0
         self._log_timer.stop()
         self.run_log.setText(text)
+        if hasattr(self, "log_follow") and self.log_follow.isChecked():
+            self.run_log.moveCursor(QTextCursor.End)
+
+    def _copy_run_log(self):
+        QApplication.clipboard().setText(self.run_log.toPlainText())
 
     def _check_update_async(self):
         try:

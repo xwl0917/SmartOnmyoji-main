@@ -2,6 +2,8 @@
 """图片识别顺序设置与模板图片管理对话框。"""
 import os
 
+import cv2
+import numpy as np
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from modules.ModuleFlowBody import find_flow_references, remove_flow_steps
@@ -12,7 +14,228 @@ from modules.ModuleGetTargetInfo import (
     remove_image_order_entry,
     save_image_order,
 )
-from modules.ModuleTemplateCapture import remove_img_pos_entry
+from modules.ModuleTemplateCapture import (
+    _RegionSelectLabel,
+    read_img_pos_entry,
+    remove_img_pos_entry,
+    update_img_pos_entry,
+)
+
+
+def _is_valid_text_region(region):
+    return (
+        isinstance(region, list)
+        and len(region) == 4
+        and all(
+            not isinstance(value, bool) and isinstance(value, int)
+            for value in region
+        )
+        and region[0] >= 0
+        and region[1] >= 0
+        and region[2] > 0
+        and region[3] > 0
+    )
+
+
+def _threshold_percent(value, default):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        value = default
+    return min(100.0, max(50.0, float(value) * 100.0))
+
+
+class _TextRegionPickerDialog(QtWidgets.QDialog):
+    def __init__(self, image_path, parent=None):
+        super(_TextRegionPickerDialog, self).__init__(parent)
+        self.setWindowTitle("选择文字区域")
+        self.selection = None
+
+        layout = QtWidgets.QVBoxLayout(self)
+        hint = QtWidgets.QLabel(
+            "拖动框选需要区分的文字或数字；尽量只框文字，避免包含大块背景。"
+        )
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        try:
+            image = cv2.imdecode(
+                np.fromfile(image_path, dtype=np.uint8), cv2.IMREAD_GRAYSCALE
+            )
+        except OSError as error:
+            raise ValueError("读取模板图片失败：%s" % error)
+        if image is None or image.size == 0:
+            raise ValueError("模板图片无法读取：%s" % image_path)
+
+        self.region_label = _RegionSelectLabel()
+        self.region_label.set_capture_image(image, max_size=(760, 420))
+        self.region_label.selection_changed.connect(self._on_selection_changed)
+        layout.addWidget(self.region_label, 0, QtCore.Qt.AlignCenter)
+
+        self.selection_label = QtWidgets.QLabel("尚未选择区域")
+        layout.addWidget(self.selection_label)
+
+        button_row = QtWidgets.QHBoxLayout()
+        button_row.addStretch(1)
+        confirm_btn = QtWidgets.QPushButton("确定")
+        cancel_btn = QtWidgets.QPushButton("取消")
+        confirm_btn.clicked.connect(self._accept_selection)
+        cancel_btn.clicked.connect(self.reject)
+        button_row.addWidget(confirm_btn)
+        button_row.addWidget(cancel_btn)
+        layout.addLayout(button_row)
+        self.setMinimumSize(500, 300)
+
+    def _on_selection_changed(self, selection):
+        if selection is None:
+            self.selection = None
+            self.selection_label.setText("尚未选择区域")
+            return
+        x1, y1, x2, y2 = selection
+        width, height = x2 - x1, y2 - y1
+        if width < 8 or height < 8:
+            self.selection = None
+            self.selection_label.setText("区域太小，请重新框选（至少 8×8 像素）")
+            return
+        self.selection = [x1, y1, width, height]
+        self.selection_label.setText(
+            "选区：x=%d，y=%d，宽=%d，高=%d"
+            % (x1, y1, width, height)
+        )
+
+    def _accept_selection(self):
+        if self.selection is None:
+            QtWidgets.QMessageBox.information(
+                self, "尚未选择", "请先拖动鼠标框选文字区域。"
+            )
+            return
+        self.accept()
+
+
+class _TemplatePrecisionDialog(QtWidgets.QDialog):
+    def __init__(self, image_path, image_name, entry, parent=None):
+        super(_TemplatePrecisionDialog, self).__init__(parent)
+        self.image_path = image_path
+        self.image_name = image_name
+        self.entry = entry
+        self.text_region = entry.get("text_region")
+        self.setWindowTitle("设置识别精度")
+        self.setMinimumWidth(420)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.addWidget(QtWidgets.QLabel("模板：%s" % image_name))
+
+        self.match_threshold = QtWidgets.QDoubleSpinBox()
+        self.match_threshold.setRange(50, 100)
+        self.match_threshold.setDecimals(0)
+        self.match_threshold.setSuffix("%")
+        self.match_threshold.setValue(
+            _threshold_percent(entry.get("threshold", 0.80), 0.80)
+        )
+        match_row = QtWidgets.QFormLayout()
+        match_row.addRow("整体匹配阈值：", self.match_threshold)
+        layout.addLayout(match_row)
+
+        self.text_check = QtWidgets.QCheckBox("启用文字区域校验")
+        self.text_check.setChecked(
+            entry.get("strict_match") is True
+            and _is_valid_text_region(self.text_region)
+        )
+        layout.addWidget(self.text_check)
+
+        self.text_threshold = QtWidgets.QDoubleSpinBox()
+        self.text_threshold.setRange(50, 100)
+        self.text_threshold.setDecimals(0)
+        self.text_threshold.setSuffix("%")
+        self.text_threshold.setValue(
+            _threshold_percent(
+                entry.get("text_similarity_threshold", 0.95), 0.95
+            )
+        )
+        self.region_label = QtWidgets.QLabel()
+        self.select_region_btn = QtWidgets.QPushButton("框选文字区域")
+        text_form = QtWidgets.QFormLayout()
+        text_form.addRow("文字匹配阈值：", self.text_threshold)
+        text_form.addRow("已选区域：", self.region_label)
+        text_form.addRow("", self.select_region_btn)
+        layout.addLayout(text_form)
+        layout.addWidget(
+            QtWidgets.QLabel(
+                "阈值越高匹配越严格；过高可能因截图缩放或字体渲染差异而漏识别。"
+            )
+        )
+
+        button_row = QtWidgets.QHBoxLayout()
+        button_row.addStretch(1)
+        save_btn = QtWidgets.QPushButton("保存")
+        cancel_btn = QtWidgets.QPushButton("取消")
+        save_btn.clicked.connect(self._accept_settings)
+        cancel_btn.clicked.connect(self.reject)
+        button_row.addWidget(save_btn)
+        button_row.addWidget(cancel_btn)
+        layout.addLayout(button_row)
+
+        self.text_check.toggled.connect(self._update_enabled)
+        self.select_region_btn.clicked.connect(self._pick_text_region)
+        self._update_region_label()
+        self._update_enabled()
+
+    def _update_region_label(self):
+        if _is_valid_text_region(self.text_region):
+            x, y, width, height = self.text_region
+            self.region_label.setText(
+                "%d, %d, %d×%d" % (x, y, width, height)
+            )
+        else:
+            self.region_label.setText("未选择")
+
+    def _update_enabled(self):
+        enabled = self.text_check.isChecked()
+        self.text_threshold.setEnabled(enabled)
+        self.select_region_btn.setEnabled(enabled)
+
+    def _pick_text_region(self):
+        try:
+            picker = _TextRegionPickerDialog(self.image_path, self)
+        except (OSError, ValueError) as error:
+            QtWidgets.QMessageBox.warning(self, "读取失败", str(error))
+            return
+        if picker.exec_() == QtWidgets.QDialog.Accepted:
+            self.text_region = picker.selection
+            self._update_region_label()
+
+    def _accept_settings(self):
+        try:
+            self.settings()
+        except ValueError as error:
+            QtWidgets.QMessageBox.warning(self, "设置无效", str(error))
+            return
+        self.accept()
+
+    def settings(self):
+        updates = {"threshold": self.match_threshold.value() / 100.0}
+        if self.text_check.isChecked():
+            if not _is_valid_text_region(self.text_region):
+                raise ValueError("启用文字区域校验前，请先框选文字区域。")
+            updates.update(
+                {
+                    "strict_match": True,
+                    "pixel_threshold": 1.0,
+                    "edge_threshold": 0.0,
+                    "text_region": self.text_region,
+                    "text_similarity_threshold": (
+                        self.text_threshold.value() / 100.0
+                    ),
+                }
+            )
+        else:
+            for key in (
+                "strict_match",
+                "pixel_threshold",
+                "edge_threshold",
+                "text_region",
+                "text_similarity_threshold",
+            ):
+                updates[key] = None
+        return updates
 
 
 class ImageOrderDialog(QtWidgets.QDialog):
@@ -169,10 +392,11 @@ def _image_stem(relative_key):
 
 
 class TemplateManagerDialog(ImageOrderDialog):
-    """模板图片管理：识别顺序、采集、删除、自定义 mark 一站式操作。
+    """模板图片管理：识别顺序、采集、删除、精度、自定义 mark 一站式操作。
 
     在 ImageOrderDialog 基础上增加：
       - 采集模板：调用 capture_opener(folder_path) 回调（主窗口提供截图流程）
+      - 识别精度：按模板设置整体阈值与文字区域校验
       - 删除选中：删图片文件并同步清理 img_order.json / img_pos.json /
         img_flow.json 中的引用（节点开始图片被引用时阻止删除）
       - 设为/取消 mark：通过 on_mark_set(name_or_empty) 回调写入主窗口的
@@ -189,18 +413,20 @@ class TemplateManagerDialog(ImageOrderDialog):
         self.setWindowTitle("模板图片管理")
         self.hint.setText(
             "拖动列表或使用“上移/下移”调整识别顺序（点“保存”生效）；\n"
-            "采集/删除/mark 即时生效。★ 为当前自定义 mark 图片。"
+            "采集/删除/mark/识别精度即时生效。★ 为当前自定义 mark 图片。"
         )
 
         # 在提示与列表之间插入管理工具栏
         toolbar_row = QtWidgets.QHBoxLayout()
         toolbar_row.setSpacing(8)
         self.capture_btn = QtWidgets.QPushButton("采集模板")
+        self.precision_btn = QtWidgets.QPushButton("设置识别精度")
         self.delete_btn = QtWidgets.QPushButton("删除选中")
         self.mark_set_btn = QtWidgets.QPushButton("设为mark")
         self.mark_clear_btn = QtWidgets.QPushButton("取消mark")
         self.mark_status_label = QtWidgets.QLabel()
         toolbar_row.addWidget(self.capture_btn)
+        toolbar_row.addWidget(self.precision_btn)
         toolbar_row.addWidget(self.delete_btn)
         toolbar_row.addWidget(self.mark_set_btn)
         toolbar_row.addWidget(self.mark_clear_btn)
@@ -209,6 +435,7 @@ class TemplateManagerDialog(ImageOrderDialog):
         self.layout().insertLayout(1, toolbar_row)
 
         self.capture_btn.clicked.connect(self._on_capture)
+        self.precision_btn.clicked.connect(self._configure_precision)
         self.delete_btn.clicked.connect(self._delete_selected)
         self.mark_set_btn.clicked.connect(lambda: self._set_mark(False))
         self.mark_clear_btn.clicked.connect(lambda: self._set_mark(True))
@@ -264,6 +491,46 @@ class TemplateManagerDialog(ImageOrderDialog):
             QtWidgets.QMessageBox.information(
                 self, "采集完成", "已保存模板：\n%s" % saved
             )
+
+    def _configure_precision(self):
+        item = self.list_widget.currentItem()
+        if item is None:
+            QtWidgets.QMessageBox.information(
+                self, "未选择图片", "请先在列表中选择要设置精度的模板。"
+            )
+            return
+        relative = item.data(QtCore.Qt.UserRole)
+        image_path = os.path.join(
+            self.folder_path, *relative.replace("\\", "/").split("/")
+        )
+        image_name = _image_stem(relative)
+        try:
+            entry = read_img_pos_entry(self.folder_path, image_name)
+        except ValueError as error:
+            QtWidgets.QMessageBox.warning(
+                self, "配置读取失败", str(error)
+            )
+            return
+        dialog = _TemplatePrecisionDialog(
+            image_path, image_name, entry, self
+        )
+        if dialog.exec_() != QtWidgets.QDialog.Accepted:
+            return
+        try:
+            update_img_pos_entry(
+                self.folder_path, image_name, dialog.settings()
+            )
+        except (OSError, ValueError) as error:
+            QtWidgets.QMessageBox.warning(
+                self, "保存失败", "无法保存模板识别精度：\n%s" % error
+            )
+            return
+        QtWidgets.QMessageBox.information(
+            self,
+            "设置已保存",
+            "已保存 [ %s ] 的识别精度设置，下次开始匹配时生效。"
+            % image_name,
+        )
 
     # ---- 删除 ------------------------------------------------------- #
     def _delete_selected(self):

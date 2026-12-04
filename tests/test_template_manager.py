@@ -15,7 +15,120 @@ from modules.ModuleGetTargetInfo import (
     remove_image_order_entry,
     save_image_order,
 )
-from modules.ModuleTemplateCapture import remove_img_pos_entry
+from modules.ModuleTemplateCapture import (
+    read_img_pos_entry,
+    remove_img_pos_entry,
+    update_img_pos_entry,
+)
+
+
+class ImgPosPrecisionConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.folder_path = self.temp_dir.name
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _write(self, entries):
+        with open(
+            os.path.join(self.folder_path, "img_pos.json"), "w", encoding="utf-8"
+        ) as handle:
+            json.dump(entries, handle)
+
+    def _read(self):
+        with open(
+            os.path.join(self.folder_path, "img_pos.json"), "r", encoding="utf-8"
+        ) as handle:
+            return json.load(handle)
+
+    def test_update_preserves_existing_template_settings(self):
+        self._write(
+            [
+                {
+                    "name": "first",
+                    "real_pos": [1, 2],
+                    "click_pos": [3, 4],
+                    "flag": "start",
+                    "threshold": 0.8,
+                },
+                {"name": "other", "flag": "skip"},
+            ]
+        )
+
+        update_img_pos_entry(
+            self.folder_path,
+            "first",
+            {
+                "threshold": 0.93,
+                "text_region": [2, 3, 10, 8],
+                "strict_match": True,
+            },
+        )
+
+        entries = self._read()
+        self.assertEqual(
+            entries[0],
+            {
+                "name": "first",
+                "real_pos": [1, 2],
+                "click_pos": [3, 4],
+                "flag": "start",
+                "threshold": 0.93,
+                "text_region": [2, 3, 10, 8],
+                "strict_match": True,
+            },
+        )
+        self.assertEqual(entries[1], {"name": "other", "flag": "skip"})
+        self.assertEqual(read_img_pos_entry(self.folder_path, "first"), entries[0])
+
+    def test_none_removes_disabled_text_validation_fields(self):
+        self._write(
+            [
+                {
+                    "name": "first",
+                    "strict_match": True,
+                    "text_region": [1, 1, 8, 8],
+                    "text_similarity_threshold": 0.95,
+                }
+            ]
+        )
+
+        update_img_pos_entry(
+            self.folder_path,
+            "first",
+            {
+                "strict_match": None,
+                "text_region": None,
+                "text_similarity_threshold": None,
+            },
+        )
+
+        self.assertEqual(self._read(), [{"name": "first"}])
+
+    def test_update_creates_template_entry_when_missing(self):
+        update_img_pos_entry(
+            self.folder_path, "new", {"threshold": 0.9}
+        )
+
+        self.assertEqual(
+            self._read(),
+            [
+                {
+                    "name": "new",
+                    "real_pos": [],
+                    "click_pos": [],
+                    "flag": "",
+                    "threshold": 0.9,
+                }
+            ],
+        )
+
+    def test_invalid_json_root_is_reported(self):
+        self._write({"name": "not-a-list"})
+
+        with self.assertRaises(ValueError):
+            update_img_pos_entry(self.folder_path, "first", {"threshold": 0.9})
 
 
 class RemoveImageOrderEntryTests(unittest.TestCase):

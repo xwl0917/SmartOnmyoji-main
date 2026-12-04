@@ -51,6 +51,8 @@ class StartMatch:
         self.compressed_templates_value = None
         self._img_pos_cache = {}
         self._img_pos_warned = set()
+        self.template_thresholds = {}
+        self.template_validation = {}
         # 上一次成功匹配的图片索引；下一次从它后面一张开始
         self.last_matched_index = -1
         self.flow_body_enabled = False
@@ -118,6 +120,67 @@ class StartMatch:
             return None
 
         target_img_sift, target_img_hw, target_img_name, target_img_file_path, target_img = target_info
+        self.template_thresholds = {}
+        self.template_validation = {}
+        precision_settings = []
+        for index, (image_path, image_name) in enumerate(
+            zip(target_img_file_path, target_img_name)
+        ):
+            entry = self._get_img_pos_entry(image_path, image_name)
+            if entry is not None:
+                threshold = entry.get("threshold")
+                if isinstance(threshold, (int, float)):
+                    self.template_thresholds[index] = min(
+                        1.0, max(0.0, float(threshold))
+                    )
+                    precision_settings.append(
+                        "%s threshold=%.3f"
+                        % (image_name, self.template_thresholds[index])
+                    )
+                if entry.get("strict_match") is True:
+                    pixel_threshold = entry.get("pixel_threshold", 0.08)
+                    edge_threshold = entry.get("edge_threshold", 0.5)
+                    if isinstance(pixel_threshold, (int, float)):
+                        pixel_threshold = min(1.0, max(0.0, float(pixel_threshold)))
+                    else:
+                        pixel_threshold = 0.08
+                    if isinstance(edge_threshold, (int, float)):
+                        edge_threshold = min(1.0, max(0.0, float(edge_threshold)))
+                    else:
+                        edge_threshold = 0.5
+                    validation = {
+                        "pixel_threshold": pixel_threshold,
+                        "edge_threshold": edge_threshold,
+                    }
+                    text_region = entry.get("text_region")
+                    text_similarity_threshold = entry.get(
+                        "text_similarity_threshold", 0.80
+                    )
+                    if text_region is not None:
+                        validation["text_region"] = text_region
+                        if isinstance(text_similarity_threshold, (int, float)):
+                            validation["text_similarity_threshold"] = min(
+                                1.0, max(0.0, float(text_similarity_threshold))
+                            )
+                        else:
+                            validation["text_similarity_threshold"] = 0.80
+                    self.template_validation[index] = validation
+                    precision_settings.append(
+                        "%s strict pixel<=%.3f edge>=%.3f%s"
+                        % (
+                            image_name,
+                            pixel_threshold,
+                            edge_threshold,
+                            (
+                                " text>=%0.3f"
+                                % validation["text_similarity_threshold"]
+                                if text_region is not None
+                                else ""
+                            ),
+                        )
+                    )
+        if precision_settings:
+            print("<br>模板精度设置已加载：" + "；".join(precision_settings))
         self.target_image_keys = [
             image_key(image_path, self.flow_folder_path)
             for image_path in target_img_file_path
@@ -308,6 +371,8 @@ class StartMatch:
                 debug_status,
                 start_index=start_index,
                 candidate_indices=candidate_indices,
+                template_thresholds=self.template_thresholds,
+                template_validation=self.template_validation,
             )
 
         # 特征点匹配方法，准确度不能保证，但是不用适配不同设备

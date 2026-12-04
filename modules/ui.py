@@ -660,9 +660,33 @@ class Ui_MainWindow(object):
         l_layout.setContentsMargins(12, 16, 12, 12)
         l_layout.setSpacing(8)
 
+        log_header = QtWidgets.QHBoxLayout()
+        log_header.setContentsMargins(0, 0, 0, 0)
+        log_header.setSpacing(8)
+
         self.label_13 = QtWidgets.QLabel()
         self.label_13.setObjectName("label_13")
-        l_layout.addWidget(self.label_13)
+        log_header.addWidget(self.label_13)
+        log_header.addStretch(1)
+
+        self.log_follow = QtWidgets.QCheckBox()
+        self.log_follow.setObjectName("log_follow")
+        self.log_follow.setChecked(True)
+        self.log_follow.setCursor(QtGui.QCursor(QtCore.Qt.PointingHandCursor))
+        log_header.addWidget(self.log_follow)
+
+        self.log_copy_btn = QtWidgets.QPushButton()
+        self.log_copy_btn.setObjectName("log_copy_btn")
+        self.log_copy_btn.setCursor(QtGui.QCursor(QtCore.Qt.PointingHandCursor))
+        self.log_copy_btn.setMinimumHeight(26)
+        log_header.addWidget(self.log_copy_btn)
+
+        self.log_clear_btn = QtWidgets.QPushButton()
+        self.log_clear_btn.setObjectName("log_clear_btn")
+        self.log_clear_btn.setCursor(QtGui.QCursor(QtCore.Qt.PointingHandCursor))
+        self.log_clear_btn.setMinimumHeight(26)
+        log_header.addWidget(self.log_clear_btn)
+        l_layout.addLayout(log_header)
 
         self.run_log = QtWidgets.QTextBrowser()
         self.run_log.setObjectName("run_log")
@@ -670,6 +694,8 @@ class Ui_MainWindow(object):
             "cursor", QtGui.QCursor(QtCore.Qt.IBeamCursor))
         self.run_log.setReadOnly(True)
         self.run_log.setOpenExternalLinks(True)
+        self.run_log.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+        self.run_log.document().setMaximumBlockCount(3000)
         l_layout.addWidget(self.run_log, 1)
 
         layout.addWidget(log_box, 1)
@@ -826,6 +852,20 @@ class Ui_MainWindow(object):
             /* ---- 日志区 ---- */
             QTextBrowser {
                 font-size: 11pt;
+                line-height: 145%;
+                selection-background-color: #2f67a8;
+                selection-color: #ffffff;
+            }
+            QCheckBox#log_follow {
+                font-size: 9.5pt;
+                color: #4a5568;
+            }
+            QPushButton#log_copy_btn,
+            QPushButton#log_clear_btn {
+                min-width: 58px;
+                min-height: 26px;
+                padding: 3px 10px;
+                font-size: 9.5pt;
             }
         """)
 
@@ -959,6 +999,9 @@ class Ui_MainWindow(object):
 
         # ---- 右侧日志与进度 ----
         self.label_13.setText(_translate("MainWindow", "运行日志："))
+        self.log_follow.setText(_translate("MainWindow", "自动滚动"))
+        self.log_copy_btn.setText(_translate("MainWindow", "复制"))
+        self.log_clear_btn.setText(_translate("MainWindow", "清空"))
         self.btn_exit.setText(_translate("MainWindow", "退出"))
         self.btn_resume.setText(_translate("MainWindow", "恢复"))
         self.btn_stop.setText(_translate("MainWindow", "停止"))

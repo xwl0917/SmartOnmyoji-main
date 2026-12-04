@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import cv2
 import numpy as np
 from PyQt5 import QtWidgets
 from modules.ModuleGetPos import GetPosBySiftMatch, GetPosByTemplateMatch
@@ -157,6 +158,107 @@ class FlowBodyConfigTests(unittest.TestCase):
         self.assertEqual(runtime.expected_image, "b.png")
         self.assertEqual(runtime.on_match("b.png")["action"], "skip")
         self.assertEqual(runtime.active_node, "")
+
+    def test_template_matching_uses_template_specific_threshold(self):
+        screen = np.zeros((4, 4), dtype=np.uint8)
+        templates = [screen, screen]
+        with mock.patch.object(
+            GetPosByTemplateMatch,
+            "template_matching",
+            return_value=None,
+        ) as template_match:
+            position, image_index = GetPosByTemplateMatch.get_pos_by_template(
+                screen,
+                templates,
+                False,
+                start_index=0,
+                template_thresholds={1: 0.99},
+            )
+
+        self.assertIsNone(position)
+        self.assertEqual(image_index, 1)
+        thresholds = [
+            call[0][4] for call in template_match.call_args_list
+        ]
+        self.assertEqual(thresholds, [0.8, 0.99])
+
+    def test_template_matching_strict_validation_rejects_different_text(self):
+        template = np.full((20, 20), 180, dtype=np.uint8)
+        template[5:15, 7:13] = 30
+        screen = np.full((20, 20), 180, dtype=np.uint8)
+        screen[5:15, 7:13] = 220
+
+        position = GetPosByTemplateMatch.template_matching(
+            screen,
+            template,
+            20,
+            20,
+            0.95,
+            False,
+            0,
+            {
+                "pixel_threshold": 0.08,
+                "edge_threshold": 0.5,
+            },
+        )
+
+        self.assertIsNone(position)
+
+    def test_template_matching_strict_validation_accepts_same_template(self):
+        template = np.random.default_rng(1234).integers(
+            0, 256, (20, 20), dtype=np.uint8
+        )
+        position = GetPosByTemplateMatch.template_matching(
+            template.copy(),
+            template,
+            20,
+            20,
+            0.95,
+            False,
+            0,
+            {
+                "pixel_threshold": 0.08,
+                "edge_threshold": 0.5,
+            },
+        )
+
+        self.assertEqual(position, [10, 10])
+
+    def test_text_region_rejects_similar_template_with_different_digit(self):
+        template = np.full((60, 160), 48, dtype=np.uint8)
+        cv2.putText(
+            template, "0/30", (48, 39), cv2.FONT_HERSHEY_SIMPLEX,
+            0.9, 225, 2, cv2.LINE_AA,
+        )
+        cv2.rectangle(template, (8, 8), (151, 51), 95, 1)
+
+        screen = np.zeros((100, 220), dtype=np.uint8)
+        wrong_text = template.copy()
+        wrong_text[10:46, 42:120] = 48
+        cv2.putText(
+            wrong_text, "3/30", (48, 39), cv2.FONT_HERSHEY_SIMPLEX,
+            0.9, 225, 2, cv2.LINE_AA,
+        )
+        cv2.rectangle(wrong_text, (8, 8), (151, 51), 95, 1)
+        screen[20:80, 30:190] = wrong_text
+
+        position = GetPosByTemplateMatch.template_matching(
+            screen,
+            template,
+            220,
+            100,
+            0.5,
+            False,
+            0,
+            {
+                "pixel_threshold": 1.0,
+                "edge_threshold": 0.0,
+                "text_region": [42, 10, 78, 36],
+                "text_similarity_threshold": 0.95,
+            },
+        )
+
+        self.assertIsNone(position)
 
     def test_template_matching_can_restrict_to_next_image(self):
         screen = np.zeros((4, 4), dtype=np.uint8)

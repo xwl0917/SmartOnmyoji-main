@@ -1,62 +1,216 @@
 [
     {
-        "name":"reward",
-        "real_pos":[840,330],
-        "click_pos":[[900,620],[850,600],[800,580],[750,560],[700,540]],
+        "name": "reward",
+        "real_pos": [
+            840,
+            330
+        ],
+        "click_pos": [
+            [
+                900,
+                620
+            ],
+            [
+                850,
+                600
+            ],
+            [
+                800,
+                580
+            ],
+            [
+                750,
+                560
+            ],
+            [
+                700,
+                540
+            ]
+        ],
         "flag": ""
     },
     {
-        "name":"reward2",
-        "real_pos":[76,90],
-        "click_pos":[[900,620],[850,600],[800,580],[750,560],[700,540]],
+        "name": "reward2",
+        "real_pos": [
+            76,
+            90
+        ],
+        "click_pos": [
+            [
+                900,
+                620
+            ],
+            [
+                850,
+                600
+            ],
+            [
+                800,
+                580
+            ],
+            [
+                750,
+                560
+            ],
+            [
+                700,
+                540
+            ]
+        ],
         "flag": ""
     },
     {
-        "name":"win_jiangli",
-        "real_pos":[660,560],
-        "click_pos":[[900,620],[850,600],[800,580],[750,560],[700,540]],
+        "name": "win_jiangli",
+        "real_pos": [
+            660,
+            560
+        ],
+        "click_pos": [
+            [
+                900,
+                620
+            ],
+            [
+                850,
+                600
+            ],
+            [
+                800,
+                580
+            ],
+            [
+                750,
+                560
+            ],
+            [
+                700,
+                540
+            ]
+        ],
         "flag": ""
     },
     {
-        "name":"win_jiangli2",
-        "real_pos":[570,530],
-        "click_pos":[[900,620],[850,600],[800,580],[750,560],[700,540]],
+        "name": "win_jiangli2",
+        "real_pos": [
+            570,
+            530
+        ],
+        "click_pos": [
+            [
+                900,
+                620
+            ],
+            [
+                850,
+                600
+            ],
+            [
+                800,
+                580
+            ],
+            [
+                750,
+                560
+            ],
+            [
+                700,
+                540
+            ]
+        ],
         "flag": ""
     },
     {
-        "name":"win_shengli",
-        "real_pos":[530,200],
-        "click_pos":[[820,480],[800,260]],
+        "name": "win_shengli",
+        "real_pos": [
+            530,
+            200
+        ],
+        "click_pos": [
+            [
+                820,
+                480
+            ],
+            [
+                800,
+                260
+            ]
+        ],
         "flag": ""
     },
     {
-        "name":"fail_shibai",
-        "real_pos":[508,216],
-        "click_pos":[[820,480],[800,260]],
+        "name": "fail_shibai",
+        "real_pos": [
+            508,
+            216
+        ],
+        "click_pos": [
+            [
+                820,
+                480
+            ],
+            [
+                800,
+                260
+            ]
+        ],
         "flag": ""
     },
     {
-        "name":"xuzuo_mark",
+        "name": "xuzuo_mark",
         "real_pos": [],
-        "click_pos":[],
+        "click_pos": [],
         "flag": ""
     },
     {
-        "name":"00_marked",
+        "name": "00_marked",
         "real_pos": [],
-        "click_pos":[],
+        "click_pos": [],
         "flag": "skip"
     },
     {
-        "name":"fight",
+        "name": "fight",
         "real_pos": [],
-        "click_pos":[],
+        "click_pos": [],
         "flag": "start"
     },
     {
-        "name":"1_end",
+        "name": "1_end",
         "real_pos": [],
-        "click_pos":[],
+        "click_pos": [],
         "flag": "stop"
+    },
+    {
+        "name": "no_ticket",
+        "real_pos": [],
+        "click_pos": [],
+        "flag": "",
+        "threshold": 0.95,
+        "strict_match": true,
+        "pixel_threshold": 0.08,
+        "edge_threshold": 0.5,
+        "text_region": [
+            66,
+            14,
+            55,
+            32
+        ],
+        "text_similarity_threshold": 0.95
+    },
+    {
+        "name": "0_fight",
+        "real_pos": [],
+        "click_pos": [],
+        "flag": "",
+        "threshold": 0.8,
+        "strict_match": true,
+        "pixel_threshold": 1.0,
+        "edge_threshold": 0.0,
+        "text_region": [
+            20,
+            25,
+            23,
+            27
+        ],
+        "text_similarity_threshold": 0.95
     }
 ]

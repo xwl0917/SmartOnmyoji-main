@@ -7,6 +7,7 @@ from PyQt5 import QtGui, QtWidgets
 from modules.ModuleImageOrderDialog import (
     ImageOrderDialog,
     TemplateManagerDialog,
+    _TemplatePrecisionDialog,
 )
 
 
@@ -111,6 +112,39 @@ class TemplateManagerDialogTests(unittest.TestCase):
         dialog = self._build_dialog(current_mark_name="first")
         self.assertTrue(dialog.list_widget.item(0).text().startswith("★ "))
         self.assertIn("first", dialog.mark_status_label.text())
+        self.assertEqual(dialog.precision_btn.text(), "设置识别精度")
+        dialog.close()
+
+    def test_precision_dialog_builds_text_validation_settings(self):
+        image_path = os.path.join(self.folder_path, "first.png")
+        dialog = _TemplatePrecisionDialog(
+            image_path,
+            "first",
+            {"threshold": 0.8, "flag": "start"},
+        )
+        dialog.match_threshold.setValue(92)
+        dialog.text_check.setChecked(True)
+        dialog.text_region = [2, 3, 10, 8]
+        dialog.text_threshold.setValue(97)
+
+        settings = dialog.settings()
+
+        self.assertEqual(settings["threshold"], 0.92)
+        self.assertTrue(settings["strict_match"])
+        self.assertEqual(settings["text_region"], [2, 3, 10, 8])
+        self.assertEqual(settings["text_similarity_threshold"], 0.97)
+        self.assertEqual(settings["pixel_threshold"], 1.0)
+        self.assertEqual(settings["edge_threshold"], 0.0)
+        dialog.close()
+
+    def test_precision_dialog_requires_text_region_when_enabled(self):
+        dialog = _TemplatePrecisionDialog(
+            os.path.join(self.folder_path, "first.png"), "first", {}
+        )
+        dialog.text_check.setChecked(True)
+
+        with self.assertRaises(ValueError):
+            dialog.settings()
         dialog.close()
 
 
