@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from PyQt5 import QtGui, QtWidgets
+from PyQt5 import QtCore, QtGui, QtWidgets
 
 from modules.ModuleImageOrderDialog import (
     ImageOrderDialog,
@@ -34,32 +34,28 @@ class ImageOrderDialogTests(unittest.TestCase):
         image.fill(color)
         image.save(os.path.join(self.folder_path, name))
 
-    def test_selected_image_is_previewed(self):
-        self.assertEqual(self.dialog.preview_name.text(), "first.png")
-        self.assertFalse(self.dialog.preview_image.pixmap().isNull())
-        self.assertLessEqual(
-            self.dialog.preview_image.pixmap().width(),
-            self.dialog.preview_image.width(),
-        )
-        self.assertLessEqual(
-            self.dialog.preview_image.pixmap().height(),
-            self.dialog.preview_image.height(),
-        )
+    def test_template_thumbnails_display_before_names(self):
+        self.assertEqual(self.dialog.list_widget.iconSize(), QtCore.QSize(44, 34))
+        for index, name in enumerate(("first.png", "second.png")):
+            item = self.dialog.list_widget.item(index)
+            self.assertEqual(item.text(), name)
+            self.assertFalse(item.icon().isNull())
+            icon_size = item.icon().actualSize(self.dialog.list_widget.iconSize())
+            self.assertGreater(icon_size.width(), 0)
+            self.assertGreater(icon_size.height(), 0)
 
-        self.dialog.list_widget.setCurrentRow(1)
-
-        self.assertEqual(self.dialog.preview_name.text(), "second.png")
-        self.assertFalse(self.dialog.preview_image.pixmap().isNull())
-
-    def test_preview_follows_image_when_reordered(self):
+    def test_thumbnail_stays_with_image_when_reordered(self):
         self.dialog.list_widget.setCurrentRow(0)
+        first_icon_key = self.dialog.list_widget.item(0).icon().cacheKey()
 
         self.dialog._move_item(1)
 
-        self.assertEqual(self.dialog.preview_name.text(), "first.png")
         self.assertEqual(
             self.dialog.list_widget.item(1).text(),
             "first.png",
+        )
+        self.assertEqual(
+            self.dialog.list_widget.item(1).icon().cacheKey(), first_icon_key
         )
 
 
@@ -113,6 +109,30 @@ class TemplateManagerDialogTests(unittest.TestCase):
         self.assertTrue(dialog.list_widget.item(0).text().startswith("★ "))
         self.assertIn("first", dialog.mark_status_label.text())
         self.assertEqual(dialog.precision_btn.text(), "设置识别精度")
+        dialog.close()
+
+    def test_manager_layout_has_room_for_toolbar_and_thumbnails(self):
+        dialog = self._build_dialog(current_mark_name="first")
+        dialog.show()
+        self.application.processEvents()
+
+        self.assertGreaterEqual(dialog.width(), 820)
+        self.assertGreater(dialog.list_widget.width(), 500)
+        self.assertFalse(dialog.list_widget.item(0).icon().isNull())
+        self.assertLess(
+            dialog.mark_status_label.geometry().right(), dialog.width()
+        )
+        for widget in (
+            dialog.capture_btn,
+            dialog.precision_btn,
+            dialog.delete_btn,
+            dialog.mark_set_btn,
+            dialog.mark_clear_btn,
+            dialog.mark_status_label,
+        ):
+            self.assertGreaterEqual(
+                widget.width(), widget.sizeHint().width(), widget.text()
+            )
         dialog.close()
 
     def test_precision_dialog_builds_text_validation_settings(self):

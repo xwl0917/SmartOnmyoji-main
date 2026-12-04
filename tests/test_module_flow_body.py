@@ -306,6 +306,27 @@ class FlowBodyEditorTests(unittest.TestCase):
         if cls.application is None:
             cls.application = QtWidgets.QApplication([])
 
+    def test_editor_uses_compact_labels_and_keeps_paths_in_tooltip(self):
+        with tempfile.TemporaryDirectory() as folder_path:
+            editor = FlowBodyEditor()
+            editor.set_target_folder(folder_path)
+
+            folder_name = os.path.basename(os.path.normpath(folder_path))
+            self.assertEqual(
+                editor.path_label.text(),
+                "目录：%s  |  流程：img_flow.json" % folder_name,
+            )
+            self.assertIn(folder_path, editor.path_label.toolTip())
+            self.assertEqual(
+                [
+                    editor.table.horizontalHeaderItem(column).text()
+                    for column in range(editor.table.columnCount())
+                ],
+                ["图片", "操作", "下一步"],
+            )
+            self.assertIn("首图触发节点", editor.hint_label.text())
+            editor.close()
+
     def test_added_rule_uses_previous_rule_next_image(self):
         with tempfile.TemporaryDirectory() as folder_path:
             image_paths = [

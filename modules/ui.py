@@ -92,6 +92,13 @@ class Ui_MainWindow(object):
         row.addWidget(self.btn_select_multi_open_path)
         layout.addLayout(row)
 
+        self.btn_multi_open = QtWidgets.QPushButton()
+        self.btn_multi_open.setObjectName("btn_multi_open")
+        self.btn_multi_open.setCursor(QtGui.QCursor(QtCore.Qt.PointingHandCursor))
+        self.btn_multi_open.setToolTip(
+            "按设定数量运行 .exe 程序，每个间隔按界面设置；目标程序需自身支持多实例"
+        )
+
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(10)
         self.label_multi_open_count = QtWidgets.QLabel()
@@ -119,21 +126,7 @@ class Ui_MainWindow(object):
         self.multi_open_interval.setSuffix("秒")
         row.addWidget(self.multi_open_interval)
         row.addStretch(1)
-        layout.addLayout(row)
-
-        self.btn_multi_open = QtWidgets.QPushButton()
-        self.btn_multi_open.setObjectName("btn_multi_open")
-        self.btn_multi_open.setCursor(QtGui.QCursor(QtCore.Qt.PointingHandCursor))
-        self.btn_multi_open.setToolTip("按设定数量运行 .exe 程序，每个间隔按界面设置；目标程序需自身支持多实例")
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(8)
-        row.addStretch(1)
         row.addWidget(self.btn_multi_open)
-        layout.addLayout(row)
-
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(10)
-        row.addStretch(1)
         layout.addLayout(row)
 
         row = QtWidgets.QHBoxLayout()
@@ -776,21 +769,64 @@ class Ui_MainWindow(object):
         self.centralwidget.setStyleSheet("""
             QWidget {
                 font-size: 9pt;
+                color: #263445;
+            }
+            QWidget#centralwidget {
+                background-color: #f4f6fa;
             }
 
             /* ---- 输入类控件 ---- */
             QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+                color: #263445;
+                background-color: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-radius: 5px;
                 min-height: 26px;
                 padding: 2px 5px;
                 font-size: 9pt;
             }
+            QLineEdit:focus, QComboBox:focus,
+            QSpinBox:focus, QDoubleSpinBox:focus {
+                border: 1px solid #5b8def;
+            }
 
             /* ---- 按钮 ---- */
             QPushButton {
+                color: #344256;
+                background-color: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
                 min-height: 28px;
                 min-width: 72px;
                 padding: 3px 8px;
                 font-size: 9pt;
+            }
+            QPushButton:hover {
+                background-color: #eef4ff;
+                border-color: #9bb9ed;
+            }
+            QPushButton:pressed {
+                background-color: #dce8fb;
+            }
+            QPushButton:disabled {
+                color: #9aa5b3;
+                background-color: #f1f3f6;
+                border-color: #dce1e8;
+            }
+            QPushButton#btn_start, QPushButton#btn_multi_open {
+                color: #ffffff;
+                background-color: #3978d4;
+                border-color: #3978d4;
+                font-weight: bold;
+            }
+            QPushButton#btn_start:hover, QPushButton#btn_multi_open:hover {
+                background-color: #2e69bf;
+                border-color: #2e69bf;
+            }
+            QPushButton#btn_stop {
+                color: #a33a3a;
+                background-color: #fff7f6;
+                border-color: #edc8c4;
             }
 
             /* ---- 单选框 / 复选框 ---- */
@@ -808,30 +844,86 @@ class Ui_MainWindow(object):
             QLabel {
                 font-size: 9pt;
                 min-height: 20px;
+                background: transparent;
             }
 
+            QTabWidget::pane {
+                background-color: #ffffff;
+                border: 1px solid #dce3ed;
+                border-radius: 7px;
+                top: -1px;
+            }
             QTabBar::tab {
+                color: #526174;
+                background-color: #edf1f6;
+                border: 1px solid #dce3ed;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
                 min-height: 26px;
-                padding: 3px 8px;
+                padding: 4px 11px;
+                margin-right: 3px;
+            }
+            QTabBar::tab:selected {
+                color: #2f67b1;
+                background-color: #ffffff;
+                border-bottom-color: #ffffff;
+            }
+            QTabBar::tab:hover:!selected {
+                background-color: #e4ebf5;
             }
 
             /* ---- 分组框 ---- */
             QGroupBox {
+                color: #2f3e52;
+                background-color: #ffffff;
+                border: 1px solid #dce3ed;
+                border-radius: 8px;
                 font-size: 9pt;
                 font-weight: bold;
-                margin-top: 8px;
-                padding-top: 6px;
+                margin-top: 10px;
+                padding: 8px 8px 6px 8px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 left: 10px;
-                padding: 0 4px;
+                padding: 0 5px;
+                background-color: #ffffff;
+            }
+
+            /* ---- 表格与日志 ---- */
+            QTableWidget, QListWidget, QTextBrowser {
+                color: #263445;
+                background-color: #ffffff;
+                alternate-background-color: #f7f9fc;
+                border: 1px solid #dce3ed;
+                border-radius: 7px;
+                selection-background-color: #dce9fb;
+                selection-color: #1f3f6e;
+            }
+            QHeaderView::section {
+                color: #425168;
+                background-color: #f1f4f8;
+                border: none;
+                border-bottom: 1px solid #dce3ed;
+                padding: 6px 8px;
+                font-weight: bold;
+            }
+            QTableWidget::item {
+                padding: 4px;
+                border-bottom: 1px solid #edf0f4;
+            }
+            QToolTip {
+                color: #ffffff;
+                background-color: #334155;
+                border: 1px solid #334155;
+                border-radius: 4px;
+                padding: 4px 7px;
             }
 
             /* ---- 滑块 ---- */
             QSlider::groove:horizontal {
                 height: 8px;
-                background: #d0d0d0;
+                background: #dce3ed;
                 border-radius: 4px;
             }
             QSlider::handle:horizontal {
@@ -839,14 +931,47 @@ class Ui_MainWindow(object):
                 height: 18px;
                 margin: -6px 0;
                 border-radius: 9px;
-                background: #5a9bd5;
+                background: #5b8def;
             }
 
             /* ---- 进度条 ---- */
             QProgressBar {
+                color: #263445;
+                background-color: #edf1f6;
+                border: 1px solid #dce3ed;
+                border-radius: 6px;
                 min-height: 28px;
                 text-align: center;
                 font-size: 11pt;
+            }
+            QProgressBar::chunk {
+                background-color: #5b8def;
+                border-radius: 5px;
+            }
+
+            QScrollBar:vertical {
+                width: 10px;
+                background: transparent;
+                margin: 2px;
+            }
+            QScrollBar::handle:vertical {
+                min-height: 24px;
+                background: #cbd5e1;
+                border-radius: 5px;
+            }
+            QScrollBar:horizontal {
+                height: 10px;
+                background: transparent;
+                margin: 2px;
+            }
+            QScrollBar::handle:horizontal {
+                min-width: 24px;
+                background: #cbd5e1;
+                border-radius: 5px;
+            }
+            QScrollBar::add-line, QScrollBar::sub-line {
+                width: 0;
+                height: 0;
             }
 
             /* ---- 日志区 ---- */

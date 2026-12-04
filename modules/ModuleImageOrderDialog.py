@@ -265,21 +265,9 @@ class ImageOrderDialog(QtWidgets.QDialog):
         self.list_widget.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.list_widget.setAlternatingRowColors(True)
         self.list_widget.setUniformItemSizes(True)
-        self.list_widget.currentItemChanged.connect(self._update_preview)
+        self.list_widget.setIconSize(QtCore.QSize(44, 34))
+        self.list_widget.setSpacing(2)
         layout.addWidget(self.list_widget, 1)
-
-        preview_row = QtWidgets.QHBoxLayout()
-        self.preview_image = QtWidgets.QLabel("选择图片以预览")
-        self.preview_image.setObjectName("image_order_preview")
-        self.preview_image.setAlignment(QtCore.Qt.AlignCenter)
-        self.preview_image.setFixedSize(200, 140)
-        self.preview_image.setFrameShape(QtWidgets.QFrame.StyledPanel)
-        preview_row.addWidget(self.preview_image)
-
-        self.preview_name = QtWidgets.QLabel()
-        self.preview_name.setWordWrap(True)
-        preview_row.addWidget(self.preview_name, 1)
-        layout.addLayout(preview_row)
 
         button_row = QtWidgets.QHBoxLayout()
         button_row.setSpacing(8)
@@ -322,41 +310,21 @@ class ImageOrderDialog(QtWidgets.QDialog):
             item = QtWidgets.QListWidgetItem(relative)
             item.setData(QtCore.Qt.UserRole, relative)
             item.setToolTip(image_path)
+            reader = QtGui.QImageReader(image_path)
+            reader.setAutoTransform(True)
+            source_size = reader.size()
+            if source_size.isValid():
+                reader.setScaledSize(
+                    source_size.scaled(
+                        self.list_widget.iconSize(), QtCore.Qt.KeepAspectRatio
+                    )
+                )
+            image = reader.read()
+            if not image.isNull():
+                item.setIcon(QtGui.QIcon(QtGui.QPixmap.fromImage(image)))
             self.list_widget.addItem(item)
         if self.list_widget.count():
             self.list_widget.setCurrentRow(0)
-        else:
-            self._update_preview()
-
-    def _update_preview(self, current=None, _previous=None):
-        if current is None:
-            self.preview_image.setPixmap(QtGui.QPixmap())
-            self.preview_image.setText("选择图片以预览")
-            self.preview_name.clear()
-            return
-
-        relative = current.data(QtCore.Qt.UserRole)
-        image_path = os.path.join(
-            self.folder_path, *relative.replace("\\", "/").split("/")
-        )
-        reader = QtGui.QImageReader(image_path)
-        reader.setAutoTransform(True)
-        source_size = reader.size()
-        if source_size.isValid():
-            reader.setScaledSize(
-                source_size.scaled(
-                    QtCore.QSize(192, 132), QtCore.Qt.KeepAspectRatio
-                )
-            )
-        image = reader.read()
-        if image.isNull():
-            self.preview_image.setPixmap(QtGui.QPixmap())
-            self.preview_image.setText("图片无法预览")
-        else:
-            self.preview_image.setText("")
-            self.preview_image.setPixmap(QtGui.QPixmap.fromImage(image))
-        self.preview_name.setText(relative)
-        self.preview_name.setToolTip(image_path)
 
     def _move_item(self, delta):
         row = self.list_widget.currentRow()
@@ -366,7 +334,6 @@ class ImageOrderDialog(QtWidgets.QDialog):
         item = self.list_widget.takeItem(row)
         self.list_widget.insertItem(target, item)
         self.list_widget.setCurrentRow(target)
-        self._update_preview(self.list_widget.currentItem())
 
     def _sort_by_name(self):
         self._populate(list_target_image_files(self.folder_path, natural_sort=True))
@@ -411,8 +378,10 @@ class TemplateManagerDialog(ImageOrderDialog):
         self.capture_opener = capture_opener
         super(TemplateManagerDialog, self).__init__(folder_path, parent)
         self.setWindowTitle("模板图片管理")
+        self.resize(900, 640)
+        self.setMinimumSize(820, 560)
         self.hint.setText(
-            "拖动列表或使用“上移/下移”调整识别顺序（点“保存”生效）；\n"
+            "缩略图显示在模板名称左侧；拖动列表或使用“上移/下移”调整顺序（点“保存”生效）；\n"
             "采集/删除/mark/识别精度即时生效。★ 为当前自定义 mark 图片。"
         )
 
@@ -605,5 +574,3 @@ class TemplateManagerDialog(ImageOrderDialog):
         self.list_widget.takeItem(row)
         if self.list_widget.count():
             self.list_widget.setCurrentRow(min(row, self.list_widget.count() - 1))
-        else:
-            self._update_preview()

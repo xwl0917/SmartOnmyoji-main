@@ -349,10 +349,7 @@ class FlowNodeImagesDialog(QtWidgets.QDialog):
         name_row.addWidget(self.name_edit, 1)
         layout.addLayout(name_row)
 
-        layout.addWidget(QtWidgets.QLabel(
-            "勾选需要的图片（可多选）；列表从上到下的勾选图片就是步骤顺序，"
-            "选中一项后用上移/下移调整位置。"
-        ))
+        layout.addWidget(QtWidgets.QLabel("勾选图片并调整顺序；首张为开始图。"))
 
         body_row = QtWidgets.QHBoxLayout()
         self.image_list = QtWidgets.QListWidget()
@@ -507,32 +504,31 @@ class FlowBodyEditor(QtWidgets.QWidget):
         self.path_label.setWordWrap(True)
         layout.addWidget(self.path_label)
 
-        hint = QtWidgets.QLabel(
-            "主循环持续识别每个节点的首条图片。进入节点后按节点步骤识别；"
-            "其他节点的开始图片可打断并切换。末尾可跳转到其他节点或返回主循环。"
+        self.hint_label = QtWidgets.QLabel(
+            "首图触发节点，按步骤识别；结束后可跳转或返回主循环。"
         )
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
+        self.hint_label.setWordWrap(True)
+        layout.addWidget(self.hint_label)
 
         node_row = QtWidgets.QHBoxLayout()
-        node_row.addWidget(QtWidgets.QLabel("流程节点"))
+        node_row.addWidget(QtWidgets.QLabel("节点"))
         self.node_combo = QtWidgets.QComboBox()
         self.node_combo.setObjectName("flow_body_node_combo")
         node_row.addWidget(self.node_combo, 1)
         self.add_node_button = QtWidgets.QPushButton("添加节点")
-        self.quick_create_button = QtWidgets.QPushButton("多选生成节点")
+        self.quick_create_button = QtWidgets.QPushButton("批量生成")
         self.quick_create_button.setObjectName("flow_body_quick_create_button")
         self.quick_create_button.setToolTip(
-            "从模板图片中按顺序勾选多张图，一键生成完整节点"
+            "按勾选顺序批量生成流程节点"
         )
-        self.delete_node_button = QtWidgets.QPushButton("删除节点")
+        self.delete_node_button = QtWidgets.QPushButton("删除")
         node_row.addWidget(self.add_node_button)
         node_row.addWidget(self.quick_create_button)
         node_row.addWidget(self.delete_node_button)
         layout.addLayout(node_row)
 
         end_row = QtWidgets.QHBoxLayout()
-        end_row.addWidget(QtWidgets.QLabel("节点结束后"))
+        end_row.addWidget(QtWidgets.QLabel("结束后"))
         self.end_node_combo = QtWidgets.QComboBox()
         self.end_node_combo.setObjectName("flow_body_end_node_combo")
         self.end_node_combo.addItem("返回主循环", "")
@@ -541,9 +537,8 @@ class FlowBodyEditor(QtWidgets.QWidget):
 
         self.table = QtWidgets.QTableWidget(0, 3, self)
         self.table.setObjectName("flow_body_table")
-        self.table.setHorizontalHeaderLabels(
-            ["识别图片（首条为节点开始）", "执行操作", "节点内下一步"]
-        )
+        self.table.setHorizontalHeaderLabels(["图片", "操作", "下一步"])
+        self.table.horizontalHeaderItem(0).setToolTip("首条图片作为节点开始图")
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.table.verticalHeader().setVisible(False)
@@ -556,9 +551,9 @@ class FlowBodyEditor(QtWidgets.QWidget):
         button_row = QtWidgets.QHBoxLayout()
         self.move_up_button = QtWidgets.QPushButton("上移")
         self.move_down_button = QtWidgets.QPushButton("下移")
-        self.add_button = QtWidgets.QPushButton("添加步骤")
-        self.delete_button = QtWidgets.QPushButton("删除选中")
-        self.save_button = QtWidgets.QPushButton("保存流程体")
+        self.add_button = QtWidgets.QPushButton("添加")
+        self.delete_button = QtWidgets.QPushButton("删除")
+        self.save_button = QtWidgets.QPushButton("保存")
         button_row.addWidget(self.move_up_button)
         button_row.addWidget(self.move_down_button)
         button_row.addWidget(self.add_button)
@@ -602,14 +597,21 @@ class FlowBodyEditor(QtWidgets.QWidget):
 
         if not self.folder_path or not os.path.isdir(self.folder_path):
             self.path_label.setText("请先选择有效的模板文件夹")
+            self.path_label.setToolTip("")
             self._update_enabled_state()
             return
 
+        folder_name = os.path.basename(os.path.normpath(self.folder_path))
+        flow_path = os.path.join(self.folder_path, FLOW_BODY_FILE)
         self.path_label.setText(
-            "当前模板目录：%s\n流程文件：%s"
+            "目录：%s  |  流程：%s"
+            % (folder_name or self.folder_path, FLOW_BODY_FILE)
+        )
+        self.path_label.setToolTip(
+            "模板目录：%s\n流程文件：%s"
             % (
                 self.folder_path,
-                os.path.join(self.folder_path, FLOW_BODY_FILE),
+                flow_path,
             )
         )
         image_paths = list_target_image_files(
