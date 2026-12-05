@@ -19,6 +19,154 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 from modules.ModuleFlowBody import FlowBodyEditor
 
 
+_THEME_PALETTES = {
+    "light": {
+        "BASE": "#f4f6fa",
+        "SURFACE": "rgba(255,255,255,190)",
+        "INPUT": "#ffffff",
+        "SURFACE_ALT": "rgba(247,249,252,195)",
+        "HEADER": "rgba(241,244,248,230)",
+        "TEXT": "#263445",
+        "MUTED": "#4a5568",
+        "BORDER": "#dce3ed",
+        "FOCUS": "#5b8def",
+        "ACCENT": "#3978d4",
+        "ACCENT_HOVER": "#2e69bf",
+        "ACCENT_PRESSED": "#dce8fb",
+        "ACCENT_TEXT": "#ffffff",
+        "SELECT": "rgba(220,233,251,238)",
+        "SELECT_TEXT": "#1f3f6e",
+        "DANGER_BG": "rgba(255,247,246,240)",
+        "DANGER_BORDER": "#edc8c4",
+        "DANGER_TEXT": "#a33a3a",
+        "TOOLTIP": "#334155",
+    },
+    "dark": {
+        "BASE": "#17212f",
+        "SURFACE": "rgba(31,41,55,198)",
+        "INPUT": "#202b3a",
+        "SURFACE_ALT": "rgba(39,52,73,202)",
+        "HEADER": "rgba(46,60,79,232)",
+        "TEXT": "#e5eaf1",
+        "MUTED": "#b8c2d0",
+        "BORDER": "#4b5a6d",
+        "FOCUS": "#7db1ff",
+        "ACCENT": "#4c8ee8",
+        "ACCENT_HOVER": "#397bd0",
+        "ACCENT_PRESSED": "#294a70",
+        "ACCENT_TEXT": "#ffffff",
+        "SELECT": "rgba(57,107,169,210)",
+        "SELECT_TEXT": "#ffffff",
+        "DANGER_BG": "rgba(83,39,45,238)",
+        "DANGER_BORDER": "#7f4850",
+        "DANGER_TEXT": "#ffc3c3",
+        "TOOLTIP": "#111827",
+    },
+    "mint": {
+        "BASE": "#eef8f5",
+        "SURFACE": "rgba(255,255,255,190)",
+        "INPUT": "#ffffff",
+        "SURFACE_ALT": "rgba(243,250,247,195)",
+        "HEADER": "rgba(233,245,240,230)",
+        "TEXT": "#234137",
+        "MUTED": "#4d7062",
+        "BORDER": "#cddfd8",
+        "FOCUS": "#35a589",
+        "ACCENT": "#23856e",
+        "ACCENT_HOVER": "#1c705d",
+        "ACCENT_PRESSED": "#d2eee5",
+        "ACCENT_TEXT": "#ffffff",
+        "SELECT": "rgba(212,238,229,238)",
+        "SELECT_TEXT": "#174f42",
+        "DANGER_BG": "rgba(255,247,246,240)",
+        "DANGER_BORDER": "#edc8c4",
+        "DANGER_TEXT": "#a33a3a",
+        "TOOLTIP": "#244a40",
+    },
+    "sakura": {
+        "BASE": "#fff5f8",
+        "SURFACE": "rgba(255,255,255,192)",
+        "INPUT": "#ffffff",
+        "SURFACE_ALT": "rgba(255,247,250,198)",
+        "HEADER": "rgba(250,237,243,232)",
+        "TEXT": "#49333e",
+        "MUTED": "#806170",
+        "BORDER": "#ead5df",
+        "FOCUS": "#d8799e",
+        "ACCENT": "#c65782",
+        "ACCENT_HOVER": "#ab416a",
+        "ACCENT_PRESSED": "#f5dce7",
+        "ACCENT_TEXT": "#ffffff",
+        "SELECT": "rgba(245,220,231,242)",
+        "SELECT_TEXT": "#71334e",
+        "DANGER_BG": "rgba(255,247,246,240)",
+        "DANGER_BORDER": "#edc8c4",
+        "DANGER_TEXT": "#a33a3a",
+        "TOOLTIP": "#563747",
+    },
+}
+
+
+class _ThemeBackgroundWidget(QtWidgets.QWidget):
+    def __init__(self, parent=None):
+        super(_ThemeBackgroundWidget, self).__init__(parent)
+        self._background_pixmap = QtGui.QPixmap()
+        self._background_path = ""
+        self._background_opacity = 0.35
+        self._scaled_background = QtGui.QPixmap()
+        self._source_rect = QtCore.QRect()
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+
+    def set_theme_background(self, image_path, opacity):
+        image_path = str(image_path or "")
+        if image_path != self._background_path:
+            pixmap = QtGui.QPixmap()
+            if image_path:
+                pixmap = QtGui.QPixmap(image_path)
+                if pixmap.isNull():
+                    raise ValueError("无法读取背景图片：%s" % image_path)
+            self._background_pixmap = pixmap
+            self._background_path = image_path
+            self._resize_background()
+        self._background_opacity = max(0, min(100, int(opacity))) / 100.0
+        self.update()
+
+    def resizeEvent(self, event):
+        super(_ThemeBackgroundWidget, self).resizeEvent(event)
+        self._resize_background()
+
+    def _resize_background(self):
+        if self._background_pixmap.isNull() or self.width() <= 0 or self.height() <= 0:
+            self._scaled_background = QtGui.QPixmap()
+            self._source_rect = QtCore.QRect()
+            return
+        self._scaled_background = self._background_pixmap.scaled(
+            self.size(),
+            QtCore.Qt.KeepAspectRatioByExpanding,
+            QtCore.Qt.SmoothTransformation,
+        )
+        source_x = max(0, (self._scaled_background.width() - self.width()) // 2)
+        source_y = max(0, (self._scaled_background.height() - self.height()) // 2)
+        self._source_rect = QtCore.QRect(
+            source_x, source_y, self.width(), self.height()
+        )
+
+    def paintEvent(self, event):
+        super(_ThemeBackgroundWidget, self).paintEvent(event)
+        if (
+            self._scaled_background.isNull()
+            or self._background_opacity <= 0
+        ):
+            return
+
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform, True)
+        painter.setOpacity(self._background_opacity)
+        painter.drawPixmap(
+            self.rect(), self._scaled_background, self._source_rect
+        )
+
+
 class Ui_MainWindow(object):
     """主窗口 UI 类，仅负责界面搭建。"""
 
@@ -26,10 +174,16 @@ class Ui_MainWindow(object):
     #  对外入口
     # ================================================================== #
     def setupUi(self, MainWindow):
+        self._theme_name = "light"
+        self._applied_theme_name = None
+        self._background_image = ""
+        self._background_opacity = 35
+        self._theme_background_widgets = []
         self._setup_window(MainWindow)
         self._build_base_group()       # groupBox_2：基础设置
         self._build_flow_body_page()
         self._build_advanced_group()   # groupBox：高级设置
+        self._build_theme_settings_page()
         self._build_left_panel()       # 左侧面板
         self._build_right_panel()      # 右侧面板（进度 + 日志）
         self._build_bottom_bar()       # 底部按钮条
@@ -56,7 +210,7 @@ class Ui_MainWindow(object):
         font = QtGui.QFont("Microsoft YaHei", 10)
         MainWindow.setFont(font)
 
-        self.centralwidget = QtWidgets.QWidget(MainWindow)
+        self.centralwidget = _ThemeBackgroundWidget(MainWindow)
         self.centralwidget.setObjectName("centralwidget")
         self.centralwidget.setCursor(QtGui.QCursor(QtCore.Qt.ArrowCursor))
 
@@ -580,6 +734,77 @@ class Ui_MainWindow(object):
     def _build_flow_body_page(self):
         self.flow_body_editor = FlowBodyEditor()
 
+    def _build_theme_settings_page(self):
+        self.theme_settings_page = QtWidgets.QWidget()
+        self.theme_settings_page.setObjectName("theme_settings_page")
+        layout = QtWidgets.QVBoxLayout(self.theme_settings_page)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
+
+        self.theme_preset_combo = QtWidgets.QComboBox()
+        self.theme_preset_combo.setObjectName("theme_preset_combo")
+        for key, label in (
+            ("light", "清新浅色"),
+            ("dark", "深色夜间"),
+            ("mint", "薄荷绿"),
+            ("sakura", "樱花粉"),
+        ):
+            self.theme_preset_combo.addItem(label, key)
+        theme_form = QtWidgets.QFormLayout()
+        theme_form.addRow("配色：", self.theme_preset_combo)
+
+        image_row = QtWidgets.QHBoxLayout()
+        self.theme_background_path = QtWidgets.QLineEdit()
+        self.theme_background_path.setObjectName("theme_background_path")
+        self.theme_background_path.setReadOnly(True)
+        self.theme_background_path.setPlaceholderText("未设置")
+        image_row.addWidget(self.theme_background_path, 1)
+
+        self.theme_choose_image_btn = QtWidgets.QPushButton("选择图片")
+        self.theme_choose_image_btn.setObjectName("theme_choose_image_btn")
+        self.theme_clear_image_btn = QtWidgets.QPushButton("清除")
+        self.theme_clear_image_btn.setObjectName("theme_clear_image_btn")
+        image_row.addWidget(self.theme_choose_image_btn)
+        image_row.addWidget(self.theme_clear_image_btn)
+        theme_form.addRow("背景图：", image_row)
+
+        opacity_row = QtWidgets.QHBoxLayout()
+        self.theme_opacity_slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.theme_opacity_slider.setObjectName("theme_opacity_slider")
+        self.theme_opacity_slider.setRange(0, 100)
+        self.theme_opacity_slider.setSingleStep(1)
+        self.theme_opacity_slider.setPageStep(10)
+        self.theme_opacity_slider.setTickPosition(QtWidgets.QSlider.TicksBelow)
+        self.theme_opacity_slider.setTickInterval(10)
+        opacity_row.addWidget(self.theme_opacity_slider, 1)
+        self.theme_opacity_label = QtWidgets.QLabel("35%")
+        self.theme_opacity_label.setObjectName("theme_opacity_label")
+        self.theme_opacity_label.setMinimumWidth(44)
+        self.theme_opacity_label.setAlignment(
+            QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter
+        )
+        opacity_row.addWidget(self.theme_opacity_label)
+        theme_form.addRow("图片透明度：", opacity_row)
+        layout.addLayout(theme_form)
+
+        self.theme_hint_label = QtWidgets.QLabel(
+            "背景会显示在设置页和日志区；调整后点击保存。"
+        )
+        self.theme_hint_label.setObjectName("theme_hint_label")
+        self.theme_hint_label.setWordWrap(True)
+        layout.addWidget(self.theme_hint_label)
+
+        layout.addStretch(1)
+        bottom_row = QtWidgets.QHBoxLayout()
+        self.theme_reset_btn = QtWidgets.QPushButton("恢复默认")
+        self.theme_reset_btn.setObjectName("theme_reset_btn")
+        bottom_row.addWidget(self.theme_reset_btn)
+        bottom_row.addStretch(1)
+        self.theme_save_btn = QtWidgets.QPushButton("保存主题")
+        self.theme_save_btn.setObjectName("theme_save_btn")
+        bottom_row.addWidget(self.theme_save_btn)
+        layout.addLayout(bottom_row)
+
     def _build_left_panel(self):
         self.leftPanel = QtWidgets.QWidget()
         self.leftPanel.setObjectName("leftPanel")
@@ -595,9 +820,11 @@ class Ui_MainWindow(object):
             ("base_settings_page", self.groupBox_2),
             ("flow_body_settings_page", self.flow_body_editor),
             ("advanced_settings_page", self.groupBox),
+            ("theme_settings_page", self.theme_settings_page),
         ):
-            page = QtWidgets.QWidget()
+            page = _ThemeBackgroundWidget()
             page.setObjectName(page_name)
+            self._theme_background_widgets.append(page)
             page_layout = QtWidgets.QVBoxLayout(page)
             page_layout.setContentsMargins(0, 8, 0, 0)
             scroll = QtWidgets.QScrollArea()
@@ -607,8 +834,21 @@ class Ui_MainWindow(object):
             scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
             scroll.setStyleSheet(
                 "QScrollArea { border: none; background: transparent; }"
+                "QScrollArea::viewport { background: transparent; }"
+            )
+            scroll.viewport().setAttribute(
+                QtCore.Qt.WA_TranslucentBackground, True
             )
             scroll.setWidget(content_widget)
+            scroll.setAutoFillBackground(False)
+            scroll.viewport().setAutoFillBackground(False)
+            content_widget.setAutoFillBackground(False)
+            content_widget.setAttribute(
+                QtCore.Qt.WA_TranslucentBackground, True
+            )
+            content_widget.setAttribute(
+                QtCore.Qt.WA_NoSystemBackground, True
+            )
             page_layout.addWidget(scroll)
             self.settings_tabs.addTab(page, "")
 
@@ -618,8 +858,9 @@ class Ui_MainWindow(object):
     #  右侧面板：进度 + 日志
     # ================================================================== #
     def _build_right_panel(self):
-        self.rightPanel = QtWidgets.QWidget()
+        self.rightPanel = _ThemeBackgroundWidget()
         self.rightPanel.setObjectName("rightPanel")
+        self._theme_background_widgets.append(self.rightPanel)
 
         layout = QtWidgets.QVBoxLayout(self.rightPanel)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -689,6 +930,16 @@ class Ui_MainWindow(object):
         self.run_log.setOpenExternalLinks(True)
         self.run_log.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
         self.run_log.document().setMaximumBlockCount(3000)
+        self.run_log.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
+        self.run_log.setAutoFillBackground(False)
+        self.run_log.viewport().setAttribute(
+            QtCore.Qt.WA_TranslucentBackground, True
+        )
+        self.run_log.viewport().setAttribute(
+            QtCore.Qt.WA_NoSystemBackground, True
+        )
+        self.run_log.viewport().setAutoFillBackground(False)
+        self.run_log.viewport().setStyleSheet("background: transparent;")
         l_layout.addWidget(self.run_log, 1)
 
         layout.addWidget(log_box, 1)
@@ -766,20 +1017,20 @@ class Ui_MainWindow(object):
     #  样式：统一放大控件尺寸与字体
     # ================================================================== #
     def _apply_style(self):
-        self.centralwidget.setStyleSheet("""
+        self._stylesheet_template = """
             QWidget {
                 font-size: 9pt;
-                color: #263445;
+                color: @TEXT@;
             }
             QWidget#centralwidget {
-                background-color: #f4f6fa;
+                background-color: @BASE@;
             }
 
             /* ---- 输入类控件 ---- */
             QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
-                color: #263445;
-                background-color: #ffffff;
-                border: 1px solid #cbd5e1;
+                color: @TEXT@;
+                background-color: @INPUT@;
+                border: 1px solid @BORDER@;
                 border-radius: 5px;
                 min-height: 26px;
                 padding: 2px 5px;
@@ -787,14 +1038,14 @@ class Ui_MainWindow(object):
             }
             QLineEdit:focus, QComboBox:focus,
             QSpinBox:focus, QDoubleSpinBox:focus {
-                border: 1px solid #5b8def;
+                border: 1px solid @FOCUS@;
             }
 
             /* ---- 按钮 ---- */
             QPushButton {
-                color: #344256;
-                background-color: #ffffff;
-                border: 1px solid #cbd5e1;
+                color: @TEXT@;
+                background-color: @INPUT@;
+                border: 1px solid @BORDER@;
                 border-radius: 6px;
                 min-height: 28px;
                 min-width: 72px;
@@ -802,31 +1053,31 @@ class Ui_MainWindow(object):
                 font-size: 9pt;
             }
             QPushButton:hover {
-                background-color: #eef4ff;
-                border-color: #9bb9ed;
+                background-color: @SURFACE_ALT@;
+                border-color: @FOCUS@;
             }
             QPushButton:pressed {
-                background-color: #dce8fb;
+                background-color: @ACCENT_PRESSED@;
             }
             QPushButton:disabled {
-                color: #9aa5b3;
-                background-color: #f1f3f6;
-                border-color: #dce1e8;
+                color: @MUTED@;
+                background-color: @SURFACE_ALT@;
+                border-color: @BORDER@;
             }
             QPushButton#btn_start, QPushButton#btn_multi_open {
-                color: #ffffff;
-                background-color: #3978d4;
-                border-color: #3978d4;
+                color: @ACCENT_TEXT@;
+                background-color: @ACCENT@;
+                border-color: @ACCENT@;
                 font-weight: bold;
             }
             QPushButton#btn_start:hover, QPushButton#btn_multi_open:hover {
-                background-color: #2e69bf;
-                border-color: #2e69bf;
+                background-color: @ACCENT_HOVER@;
+                border-color: @ACCENT_HOVER@;
             }
             QPushButton#btn_stop {
-                color: #a33a3a;
-                background-color: #fff7f6;
-                border-color: #edc8c4;
+                color: @DANGER_TEXT@;
+                background-color: @DANGER_BG@;
+                border-color: @DANGER_BORDER@;
             }
 
             /* ---- 单选框 / 复选框 ---- */
@@ -848,15 +1099,15 @@ class Ui_MainWindow(object):
             }
 
             QTabWidget::pane {
-                background-color: #ffffff;
-                border: 1px solid #dce3ed;
+                background-color: @SURFACE@;
+                border: 1px solid @BORDER@;
                 border-radius: 7px;
                 top: -1px;
             }
             QTabBar::tab {
-                color: #526174;
-                background-color: #edf1f6;
-                border: 1px solid #dce3ed;
+                color: @MUTED@;
+                background-color: @HEADER@;
+                border: 1px solid @BORDER@;
                 border-top-left-radius: 6px;
                 border-top-right-radius: 6px;
                 min-height: 26px;
@@ -864,19 +1115,19 @@ class Ui_MainWindow(object):
                 margin-right: 3px;
             }
             QTabBar::tab:selected {
-                color: #2f67b1;
-                background-color: #ffffff;
-                border-bottom-color: #ffffff;
+                color: @ACCENT@;
+                background-color: @SURFACE@;
+                border-bottom-color: @SURFACE@;
             }
             QTabBar::tab:hover:!selected {
-                background-color: #e4ebf5;
+                background-color: @SURFACE_ALT@;
             }
 
             /* ---- 分组框 ---- */
             QGroupBox {
-                color: #2f3e52;
-                background-color: #ffffff;
-                border: 1px solid #dce3ed;
+                color: @TEXT@;
+                background-color: @SURFACE@;
+                border: 1px solid @BORDER@;
                 border-radius: 8px;
                 font-size: 9pt;
                 font-weight: bold;
@@ -887,35 +1138,41 @@ class Ui_MainWindow(object):
                 subcontrol-origin: margin;
                 left: 10px;
                 padding: 0 5px;
-                background-color: #ffffff;
+                background-color: @SURFACE@;
+            }
+            QGroupBox#log_box {
+                background-color: @SURFACE@;
             }
 
             /* ---- 表格与日志 ---- */
             QTableWidget, QListWidget, QTextBrowser {
-                color: #263445;
-                background-color: #ffffff;
-                alternate-background-color: #f7f9fc;
-                border: 1px solid #dce3ed;
+                color: @TEXT@;
+                background-color: @SURFACE@;
+                alternate-background-color: @SURFACE_ALT@;
+                border: 1px solid @BORDER@;
                 border-radius: 7px;
-                selection-background-color: #dce9fb;
-                selection-color: #1f3f6e;
+                selection-background-color: @SELECT@;
+                selection-color: @SELECT_TEXT@;
+            }
+            QTextBrowser {
+                background-color: transparent;
             }
             QHeaderView::section {
-                color: #425168;
-                background-color: #f1f4f8;
+                color: @TEXT@;
+                background-color: @HEADER@;
                 border: none;
-                border-bottom: 1px solid #dce3ed;
+                border-bottom: 1px solid @BORDER@;
                 padding: 6px 8px;
                 font-weight: bold;
             }
             QTableWidget::item {
                 padding: 4px;
-                border-bottom: 1px solid #edf0f4;
+                border-bottom: 1px solid @BORDER@;
             }
             QToolTip {
-                color: #ffffff;
-                background-color: #334155;
-                border: 1px solid #334155;
+                color: @ACCENT_TEXT@;
+                background-color: @TOOLTIP@;
+                border: 1px solid @TOOLTIP@;
                 border-radius: 4px;
                 padding: 4px 7px;
             }
@@ -923,7 +1180,7 @@ class Ui_MainWindow(object):
             /* ---- 滑块 ---- */
             QSlider::groove:horizontal {
                 height: 8px;
-                background: #dce3ed;
+                background: @BORDER@;
                 border-radius: 4px;
             }
             QSlider::handle:horizontal {
@@ -931,21 +1188,21 @@ class Ui_MainWindow(object):
                 height: 18px;
                 margin: -6px 0;
                 border-radius: 9px;
-                background: #5b8def;
+                background: @ACCENT@;
             }
 
             /* ---- 进度条 ---- */
             QProgressBar {
-                color: #263445;
-                background-color: #edf1f6;
-                border: 1px solid #dce3ed;
+                color: @TEXT@;
+                background-color: @HEADER@;
+                border: 1px solid @BORDER@;
                 border-radius: 6px;
                 min-height: 28px;
                 text-align: center;
                 font-size: 11pt;
             }
             QProgressBar::chunk {
-                background-color: #5b8def;
+                background-color: @ACCENT@;
                 border-radius: 5px;
             }
 
@@ -956,7 +1213,7 @@ class Ui_MainWindow(object):
             }
             QScrollBar::handle:vertical {
                 min-height: 24px;
-                background: #cbd5e1;
+                background: @BORDER@;
                 border-radius: 5px;
             }
             QScrollBar:horizontal {
@@ -966,7 +1223,7 @@ class Ui_MainWindow(object):
             }
             QScrollBar::handle:horizontal {
                 min-width: 24px;
-                background: #cbd5e1;
+                background: @BORDER@;
                 border-radius: 5px;
             }
             QScrollBar::add-line, QScrollBar::sub-line {
@@ -978,12 +1235,12 @@ class Ui_MainWindow(object):
             QTextBrowser {
                 font-size: 11pt;
                 line-height: 145%;
-                selection-background-color: #2f67a8;
-                selection-color: #ffffff;
+                selection-background-color: @ACCENT@;
+                selection-color: @ACCENT_TEXT@;
             }
             QCheckBox#log_follow {
                 font-size: 9.5pt;
-                color: #4a5568;
+                color: @MUTED@;
             }
             QPushButton#log_copy_btn,
             QPushButton#log_clear_btn {
@@ -992,7 +1249,32 @@ class Ui_MainWindow(object):
                 padding: 3px 10px;
                 font-size: 9.5pt;
             }
-        """)
+        """
+        self.apply_theme(
+            self._theme_name,
+            self._background_image,
+            self._background_opacity,
+        )
+
+    def apply_theme(self, theme_name, background_image="", background_opacity=35):
+        theme_name = theme_name if theme_name in _THEME_PALETTES else "light"
+        palette = _THEME_PALETTES[theme_name]
+        for background_widget in self._theme_background_widgets:
+            background_widget.set_theme_background(
+                background_image, background_opacity
+            )
+        if theme_name != self._applied_theme_name:
+            stylesheet = self._stylesheet_template
+            for key, value in palette.items():
+                stylesheet = stylesheet.replace("@%s@" % key, value)
+            self.centralwidget.setStyleSheet(stylesheet)
+            self._applied_theme_name = theme_name
+        self.run_log.viewport().setStyleSheet("background: transparent;")
+        self._theme_name = theme_name
+        self._background_image = background_image or ""
+        self._background_opacity = max(
+            0, min(100, int(background_opacity))
+        )
 
     # ================================================================== #
     #  信号槽连接
@@ -1120,6 +1402,9 @@ class Ui_MainWindow(object):
         )
         self.settings_tabs.setTabText(
             2, _translate("MainWindow", "高级设置")
+        )
+        self.settings_tabs.setTabText(
+            3, _translate("MainWindow", "主题")
         )
 
         # ---- 右侧日志与进度 ----

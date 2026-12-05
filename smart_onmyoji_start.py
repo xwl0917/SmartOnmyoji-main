@@ -16,8 +16,13 @@ from time import sleep
 import urllib.request
 
 import PyQt5.QtCore
-from PyQt5.QtGui import QIcon, QTextCursor
-from PyQt5.QtWidgets import QMainWindow, QApplication, QFileDialog
+from PyQt5.QtGui import QIcon, QPixmap, QTextCursor
+from PyQt5.QtWidgets import (
+    QMainWindow,
+    QApplication,
+    QFileDialog,
+    QMessageBox,
+)
 from pynput.mouse import Listener
 from win32gui import GetClientRect, GetParent, IsWindow, ScreenToClient, WindowFromPoint
 
@@ -171,6 +176,25 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self._v5_path = self._resolve_v5_path(multi_open_v5_path)
         self._update_v5_tooltip()
 
+        self._theme_settings = ReadConfigFile().read_theme_settings()
+        try:
+            self.apply_theme(*self._theme_settings)
+        except ValueError as error:
+            print("<br>主题背景加载失败：%s" % error)
+            self._theme_settings = (
+                self._theme_settings[0],
+                "",
+                self._theme_settings[2],
+            )
+            self.apply_theme(*self._theme_settings)
+        theme_index = self.theme_preset_combo.findData(self._theme_settings[0])
+        self.theme_preset_combo.setCurrentIndex(max(0, theme_index))
+        self.theme_background_path.setText(self._theme_settings[1])
+        self.theme_background_path.setToolTip(self._theme_settings[1])
+        self.theme_opacity_slider.setValue(self._theme_settings[2])
+        self.theme_opacity_label.setText("%d%%" % self._theme_settings[2])
+        self.theme_hint_label.setText("背景已应用到设置页和日志区。")
+
         # 设置界面上显示的匹配目标文件夹的选项名称
         for i in range(len(target_file_name_list)):
             self.select_target_path_mode_combobox.setItemText(i, target_file_name_list[i][0])
@@ -191,6 +215,19 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.btn_select_handle.clicked.connect(self.__on_click_btn_select_handle)
         self.select_targetpic_path_btn.clicked.connect(self.__on_click_btn_select_custom_path)
         self.config_set_btn.clicked.connect(self.__on_click_btn_config_set)
+        self.theme_preset_combo.currentIndexChanged.connect(
+            self._preview_theme_from_controls
+        )
+        self.theme_opacity_slider.valueChanged.connect(
+            self._update_theme_opacity_label
+        )
+        self.theme_opacity_slider.valueChanged.connect(
+            self._preview_theme_from_controls
+        )
+        self.theme_choose_image_btn.clicked.connect(self._choose_theme_image)
+        self.theme_clear_image_btn.clicked.connect(self._clear_theme_image)
+        self.theme_reset_btn.clicked.connect(self._reset_theme_controls)
+        self.theme_save_btn.clicked.connect(self._save_theme_settings)
         self.targetpic_path_btn.clicked.connect(self.__on_click_btn_target_pic_folder_open)
         self.image_order_btn.clicked.connect(self.__on_click_btn_image_order)
         self.btn_select_multi_open_path.clicked.connect(
@@ -522,6 +559,67 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             )
         except Exception as error:
             print(f"<br>保存程序多开配置失败：{error}")
+
+    def _theme_control_values(self):
+        return (
+            self.theme_preset_combo.currentData(),
+            self.theme_background_path.text(),
+            self.theme_opacity_slider.value(),
+        )
+
+    def _preview_theme_from_controls(self, _value=None):
+        try:
+            self.apply_theme(*self._theme_control_values())
+            self.theme_hint_label.setText("预览已更新，点击“保存主题”以保留设置。")
+        except ValueError as error:
+            QMessageBox.warning(self, "主题预览失败", str(error))
+
+    def _update_theme_opacity_label(self, value):
+        self.theme_opacity_label.setText("%d%%" % value)
+
+    def _choose_theme_image(self):
+        image_path, _filter = QFileDialog.getOpenFileName(
+            self,
+            "选择背景图片",
+            self.theme_background_path.text(),
+            "图片文件 (*.png *.jpg *.jpeg *.bmp *.webp)",
+        )
+        if not image_path:
+            return
+        if QPixmap(image_path).isNull():
+            QMessageBox.warning(self, "图片无效", "无法读取所选背景图片。")
+            return
+        self.theme_background_path.setText(image_path)
+        self.theme_background_path.setToolTip(image_path)
+        self._preview_theme_from_controls()
+
+    def _clear_theme_image(self):
+        self.theme_background_path.clear()
+        self.theme_background_path.setToolTip("")
+        self._preview_theme_from_controls()
+
+    def _reset_theme_controls(self):
+        self.theme_preset_combo.setCurrentIndex(
+            self.theme_preset_combo.findData("light")
+        )
+        self.theme_background_path.clear()
+        self.theme_background_path.setToolTip("")
+        self.theme_opacity_slider.setValue(35)
+        self._preview_theme_from_controls()
+
+    def _save_theme_settings(self):
+        settings = self._theme_control_values()
+        try:
+            self.apply_theme(*settings)
+            ReadConfigFile().write_theme_settings(*settings)
+        except (OSError, ValueError) as error:
+            self.theme_hint_label.setText("保存失败，请检查设置或文件权限。")
+            QMessageBox.warning(
+                self, "主题保存失败", "无法保存主题设置：\n%s" % error
+            )
+            return
+        self._theme_settings = settings
+        self.theme_hint_label.setText("主题设置已保存。")
 
     @staticmethod
     def _resolve_v5_path(configured=""):

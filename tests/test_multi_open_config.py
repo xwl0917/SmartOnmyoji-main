@@ -87,6 +87,25 @@ class MultiOpenConfigTests(unittest.TestCase):
         self.assertEqual((program_path, instance_count, interval_seconds), ("", 2, 3.0))
         self.assertFalse(use_v5)
 
+    def test_theme_settings_round_trip_and_clamp_opacity(self):
+        reader = self._reader()
+        self.assertEqual(reader.read_theme_settings(), ("light", "", 35))
+
+        reader.write_theme_settings("sakura", "C:/images/bg.png", 135)
+
+        self.assertEqual(
+            reader.read_theme_settings(),
+            ("sakura", "C:/images/bg.png", 100),
+        )
+
+    def test_invalid_theme_opacity_uses_default(self):
+        with open(self.config_path, "a", encoding="utf-8") as handle:
+            handle.write("\n[theme]\npreset = dark\nbackground_opacity = bad\n")
+
+        self.assertEqual(
+            self._reader().read_theme_settings(), ("dark", "", 35)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

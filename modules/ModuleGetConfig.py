@@ -208,6 +208,49 @@ class ReadConfigFile:
             config_ini.write(config_file)
         _invalidate_other_setting_cache()
 
+    def read_theme_settings(self):
+        """读取主题、背景图片和背景透明度设置。"""
+        config_ini = ConfigParser(interpolation=None)
+        if not exists(self.file_path):
+            raise FileNotFoundError("配置文件不存在！")
+        config_ini.read(self.file_path, encoding="utf-8-sig")
+        theme_name = config_ini.get("theme", "preset", fallback="light")
+        background_image = config_ini.get(
+            "theme", "background_image", fallback=""
+        )
+        try:
+            background_opacity = config_ini.getint(
+                "theme", "background_opacity", fallback=35
+            )
+        except ValueError:
+            background_opacity = 35
+        background_opacity = max(0, min(100, background_opacity))
+        return theme_name, background_image, background_opacity
+
+    def write_theme_settings(
+        self, theme_name, background_image="", background_opacity=35
+    ):
+        """保存主题设置，不改动其他配置项。"""
+        config_ini = ConfigParser(
+            comment_prefixes='/', allow_no_value=True, interpolation=None
+        )
+        if not exists(self.file_path):
+            raise FileNotFoundError("配置文件不存在！")
+        config_ini.read(self.file_path, encoding="utf-8-sig")
+        if not config_ini.has_section("theme"):
+            config_ini.add_section("theme")
+        config_ini.set("theme", "preset", str(theme_name or "light"))
+        config_ini.set(
+            "theme", "background_image", str(background_image or "")
+        )
+        config_ini.set(
+            "theme",
+            "background_opacity",
+            str(max(0, min(100, int(background_opacity)))),
+        )
+        with open(self.file_path, "w", encoding="utf-8-sig") as config_file:
+            config_ini.write(config_file)
+
     def writ_config_ui_info(self, info):
         config_ini = ConfigParser(comment_prefixes='/', allow_no_value=True, interpolation=None)  # 保留注释
 
