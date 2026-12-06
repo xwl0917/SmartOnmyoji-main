@@ -14,6 +14,13 @@ SmartOnmyoji 主窗口 UI（重构版 + 控件尺寸放大）
 注意：本文件若需继续用 Qt Designer 维护，请同步回 .ui，否则会被 pyuic5 覆盖。
 """
 
+import json
+import math
+import os
+import random
+import re
+from datetime import datetime
+
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from modules.ModuleFlowBody import FlowBodyEditor
@@ -104,7 +111,263 @@ _THEME_PALETTES = {
         "DANGER_TEXT": "#a33a3a",
         "TOOLTIP": "#563747",
     },
+    "gold": {
+        "BASE": "#1c1a14",
+        "SURFACE": "rgba(43,39,28,198)",
+        "INPUT": "#2e2a1f",
+        "SURFACE_ALT": "rgba(54,48,34,202)",
+        "HEADER": "rgba(64,57,40,232)",
+        "TEXT": "#f0e6d2",
+        "MUTED": "#c8bda0",
+        "BORDER": "#5a5140",
+        "FOCUS": "#e6c56b",
+        "ACCENT": "#d4a94e",
+        "ACCENT_HOVER": "#c09540",
+        "ACCENT_PRESSED": "#5a4a26",
+        "ACCENT_TEXT": "#2b2410",
+        "SELECT": "rgba(212,169,78,190)",
+        "SELECT_TEXT": "#2b2410",
+        "DANGER_BG": "rgba(90,39,39,238)",
+        "DANGER_BORDER": "#8a5a50",
+        "DANGER_TEXT": "#ffc3c3",
+        "TOOLTIP": "#14120c",
+    },
+    "ocean": {
+        "BASE": "#eef5fb",
+        "SURFACE": "rgba(255,255,255,190)",
+        "INPUT": "#ffffff",
+        "SURFACE_ALT": "rgba(240,248,254,195)",
+        "HEADER": "rgba(228,240,250,230)",
+        "TEXT": "#1f3a52",
+        "MUTED": "#4e6e8a",
+        "BORDER": "#cadfec",
+        "FOCUS": "#2f8fc9",
+        "ACCENT": "#2286c5",
+        "ACCENT_HOVER": "#1c72a8",
+        "ACCENT_PRESSED": "#d3e8f6",
+        "ACCENT_TEXT": "#ffffff",
+        "SELECT": "rgba(205,233,248,238)",
+        "SELECT_TEXT": "#124a6e",
+        "DANGER_BG": "rgba(255,247,246,240)",
+        "DANGER_BORDER": "#edc8c4",
+        "DANGER_TEXT": "#a33a3a",
+        "TOOLTIP": "#173a52",
+    },
+    "grape": {
+        "BASE": "#f6f2fb",
+        "SURFACE": "rgba(255,255,255,190)",
+        "INPUT": "#ffffff",
+        "SURFACE_ALT": "rgba(248,244,253,195)",
+        "HEADER": "rgba(240,234,250,230)",
+        "TEXT": "#3a2c52",
+        "MUTED": "#6e5f8a",
+        "BORDER": "#ddd2ee",
+        "FOCUS": "#8e5bd0",
+        "ACCENT": "#7d4bc4",
+        "ACCENT_HOVER": "#6939ab",
+        "ACCENT_PRESSED": "#e4d8f6",
+        "ACCENT_TEXT": "#ffffff",
+        "SELECT": "rgba(226,212,246,238)",
+        "SELECT_TEXT": "#3f2370",
+        "DANGER_BG": "rgba(255,247,246,240)",
+        "DANGER_BORDER": "#edc8c4",
+        "DANGER_TEXT": "#a33a3a",
+        "TOOLTIP": "#33254a",
+    },
+    "ink": {
+        "BASE": "#f2f3f5",
+        "SURFACE": "rgba(255,255,255,190)",
+        "INPUT": "#ffffff",
+        "SURFACE_ALT": "rgba(245,246,248,195)",
+        "HEADER": "rgba(235,237,240,230)",
+        "TEXT": "#2c3138",
+        "MUTED": "#5c646e",
+        "BORDER": "#d8dce2",
+        "FOCUS": "#4a5560",
+        "ACCENT": "#3d4854",
+        "ACCENT_HOVER": "#2f3944",
+        "ACCENT_PRESSED": "#dde2e8",
+        "ACCENT_TEXT": "#ffffff",
+        "SELECT": "rgba(214,222,230,238)",
+        "SELECT_TEXT": "#232a32",
+        "DANGER_BG": "rgba(255,247,246,240)",
+        "DANGER_BORDER": "#edc8c4",
+        "DANGER_TEXT": "#a33a3a",
+        "TOOLTIP": "#2c3138",
+    },
 }
+
+_PALETTE_KEYS = (
+    "BASE", "SURFACE", "INPUT", "SURFACE_ALT", "HEADER", "TEXT", "MUTED",
+    "BORDER", "FOCUS", "ACCENT", "ACCENT_HOVER", "ACCENT_PRESSED",
+    "ACCENT_TEXT", "SELECT", "SELECT_TEXT", "DANGER_BG", "DANGER_BORDER",
+    "DANGER_TEXT", "TOOLTIP",
+)
+
+
+def _qcolor_safe(color):
+    c = QtGui.QColor(color)
+    return c if c.isValid() else QtGui.QColor("#9e6c4a")
+
+
+def _resolve_theme_key(key):
+    """把带 custom: 前缀的自定义主题键解析为调色板；未知键回退 light。"""
+    if key in _THEME_PALETTES:
+        return _THEME_PALETTES[key]
+    if key.startswith("custom:"):
+        custom = _load_custom_themes().get(key)
+        if custom:
+            return dict(custom)
+    return _THEME_PALETTES["light"]
+
+
+def _load_custom_themes():
+    path = _custom_themes_path()
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    palettes = {}
+    if isinstance(data, dict):
+        for key, palette in data.items():
+            if not key.startswith("custom:"):
+                continue
+            if isinstance(palette, dict) and _validate_palette(palette):
+                palettes[key] = {name: str(palette[name]) for name in _PALETTE_KEYS}
+    return palettes
+
+
+def _save_custom_themes(palettes):
+    path = _custom_themes_path()
+    data = {}
+    for key, palette in (palettes or {}).items():
+        if key.startswith("custom:") and _validate_palette(palette):
+            data[key] = {name: palette[name] for name in _PALETTE_KEYS}
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+        return True
+    except OSError:
+        return False
+
+
+def _custom_themes_path():
+    return os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "custom_themes.json"
+    )
+
+
+_RGBA_PATTERN = re.compile(
+    r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)"
+)
+
+
+def _validate_palette(palette):
+    if not isinstance(palette, dict):
+        return False
+    for key in _PALETTE_KEYS:
+        value = palette.get(key)
+        if not isinstance(value, str) or not value.strip():
+            return False
+        value = value.strip()
+        if value.lower().startswith("rgba("):
+            match = _RGBA_PATTERN.match(value)
+            if not match:
+                return False
+            if any(
+                int(part) > 255 for part in match.groups()
+            ):
+                return False
+        elif not QtGui.QColor(value).isValid():
+            return False
+    return True
+
+
+def _lightness_shifted(color, delta):
+    """HSL 亮度偏移：delta>0 提亮、delta<0 压暗，结果夹在原色与纯白/纯黑之间。"""
+    c = _qcolor_safe(color)
+    h, s, l, _ = c.getHslF()
+    if delta >= 0:
+        l = l + (1.0 - l) * delta
+    else:
+        l = l * (1.0 + delta)
+    return QtGui.QColor.fromHslF(
+        h,
+        max(0.0, min(1.0, s)),
+        max(0.0, min(1.0, l)),
+    )
+
+
+def _shaded(color, factor):
+    """线性压暗，factor 为保留亮度比例（0~1）。"""
+    c = _qcolor_safe(color)
+    return QtGui.QColor(
+        max(0, min(255, int(c.red() * factor))),
+        max(0, min(255, int(c.green() * factor))),
+        max(0, min(255, int(c.blue() * factor))),
+    )
+
+
+def _pick_font_family(family, fallback="Microsoft YaHei"):
+    if family in _FONT_FAMILY_CHOICES:
+        return family
+    return fallback
+
+
+def _pick_font_size(value, default=10):
+    try:
+        size = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(8, min(15, size))
+
+
+def _pick_radius(value, default=6):
+    try:
+        radius = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(0, min(18, radius))
+
+
+def _pick_mode(value, default="crop"):
+    return value if value in _BG_MODES else default
+
+
+def _pick_bg_intensity(value, default=40):
+    try:
+        intensity = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(0, min(100, intensity))
+
+
+_THEME_LABELS = {
+    "light": "清新浅色",
+    "dark": "深色夜间",
+    "mint": "薄荷绿",
+    "sakura": "樱花粉",
+    "gold": "鎏金夜（阴阳师）",
+    "ocean": "海洋蓝",
+    "grape": "葡萄紫",
+    "ink": "水墨灰",
+}
+
+_FONT_FAMILY_CHOICES = ("Microsoft YaHei", "SimSun", "KaiTi", "SimHei")
+_BG_MODES = ("crop", "stretch", "fit")
+_BG_MODE_LABELS = {
+    "crop": "裁剪铺满",
+    "stretch": "拉伸铺满",
+    "fit": "完整显示",
+}
+_LIGHT_THEME_KEYS = ("light", "mint", "sakura", "ocean", "grape", "ink")
+_DARK_THEME_KEYS = ("dark", "gold")
+# 自定义主题的展示名后缀（combo 里区分内置与自定义主题）
+_CUSTOM_THEME_SUFFIX = "（自定义）"
+_CUSTOM_EXPORT_MARKER = "__smartonmyoji_theme_export__"
 
 
 class _ThemeBackgroundWidget(QtWidgets.QWidget):
@@ -113,12 +376,21 @@ class _ThemeBackgroundWidget(QtWidgets.QWidget):
         self._background_pixmap = QtGui.QPixmap()
         self._background_path = ""
         self._background_opacity = 0.35
+        self._background_mode = "crop"
+        self._background_blur = 0
+        self._background_darken = 0
         self._scaled_background = QtGui.QPixmap()
         self._source_rect = QtCore.QRect()
+        self._target_rect = QtCore.QRect()
+        self._blur_cache_key = None
+        self._blurred_pixmap = QtGui.QPixmap()
         self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
 
-    def set_theme_background(self, image_path, opacity):
+    def set_theme_background(self, image_path, opacity, mode="crop", blur=0, darken=0):
         image_path = str(image_path or "")
+        mode = mode if mode in _BG_MODES else "crop"
+        blur = max(0, min(100, int(blur or 0)))
+        darken = max(0, min(100, int(darken or 0)))
         if image_path != self._background_path:
             pixmap = QtGui.QPixmap()
             if image_path:
@@ -128,6 +400,11 @@ class _ThemeBackgroundWidget(QtWidgets.QWidget):
             self._background_pixmap = pixmap
             self._background_path = image_path
             self._resize_background()
+        self._background_mode = mode
+        if blur != self._background_blur:
+            self._background_blur = blur
+            self._resize_background()
+        self._background_darken = darken
         self._background_opacity = max(0, min(100, int(opacity))) / 100.0
         self.update()
 
@@ -135,21 +412,75 @@ class _ThemeBackgroundWidget(QtWidgets.QWidget):
         super(_ThemeBackgroundWidget, self).resizeEvent(event)
         self._resize_background()
 
+    def _blur_factor(self):
+        # 模糊百分比 -> 下采样倍率，倍率越大越模糊
+        return max(1, 2 + self._background_blur // 12)
+
     def _resize_background(self):
         if self._background_pixmap.isNull() or self.width() <= 0 or self.height() <= 0:
             self._scaled_background = QtGui.QPixmap()
             self._source_rect = QtCore.QRect()
+            self._target_rect = QtCore.QRect()
             return
-        self._scaled_background = self._background_pixmap.scaled(
-            self.size(),
-            QtCore.Qt.KeepAspectRatioByExpanding,
-            QtCore.Qt.SmoothTransformation,
+        size = self.size()
+        cache_key = (
+            self._background_path,
+            self._background_blur,
+            size.width(),
+            size.height(),
         )
-        source_x = max(0, (self._scaled_background.width() - self.width()) // 2)
-        source_y = max(0, (self._scaled_background.height() - self.height()) // 2)
-        self._source_rect = QtCore.QRect(
-            source_x, source_y, self.width(), self.height()
+        if cache_key != self._blur_cache_key:
+            self._blur_cache_key = cache_key
+            if self._background_blur > 0:
+                # 下采样再放大，近似高斯模糊，避免每帧实时卷积
+                factor = self._blur_factor()
+                small = base.scaled(
+                    max(1, base.width() // factor),
+                    max(1, base.height() // factor),
+                    QtCore.Qt.IgnoreAspectRatio,
+                    QtCore.Qt.SmoothTransformation,
+                )
+                self._blurred_pixmap = small.scaled(
+                    base.size(),
+                    QtCore.Qt.IgnoreAspectRatio,
+                    QtCore.Qt.SmoothTransformation,
+                )
+            else:
+                self._blurred_pixmap = QtGui.QPixmap()
+        base = (
+            self._blurred_pixmap
+            if self._background_blur > 0
+            else self._background_pixmap
         )
+
+        if self._background_mode == "stretch":
+            self._scaled_background = base.scaled(
+                size, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation
+            )
+            self._source_rect = QtCore.QRect(self._scaled_background.rect())
+            self._target_rect = QtCore.QRect(self.rect())
+        elif self._background_mode == "fit":
+            self._scaled_background = base.scaled(
+                size, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation
+            )
+            scaled = self._scaled_background
+            x = max(0, (self.width() - scaled.width()) // 2)
+            y = max(0, (self.height() - scaled.height()) // 2)
+            self._source_rect = QtCore.QRect(scaled.rect())
+            self._target_rect = QtCore.QRect(x, y, scaled.width(), scaled.height())
+        else:  # crop：等比放大铺满后居中裁剪
+            self._scaled_background = base.scaled(
+                size,
+                QtCore.Qt.KeepAspectRatioByExpanding,
+                QtCore.Qt.SmoothTransformation,
+            )
+            scaled = self._scaled_background
+            source_x = max(0, (scaled.width() - self.width()) // 2)
+            source_y = max(0, (scaled.height() - self.height()) // 2)
+            self._source_rect = QtCore.QRect(
+                source_x, source_y, self.width(), self.height()
+            )
+            self._target_rect = QtCore.QRect(self.rect())
 
     def paintEvent(self, event):
         super(_ThemeBackgroundWidget, self).paintEvent(event)
@@ -163,8 +494,11 @@ class _ThemeBackgroundWidget(QtWidgets.QWidget):
         painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform, True)
         painter.setOpacity(self._background_opacity)
         painter.drawPixmap(
-            self.rect(), self._scaled_background, self._source_rect
+            self._target_rect, self._scaled_background, self._source_rect
         )
+        if self._background_darken > 0:
+            painter.setOpacity(self._background_darken / 100.0)
+            painter.fillRect(self.rect(), QtGui.QColor(0, 0, 0))
 
 
 class Ui_MainWindow(object):
@@ -176,8 +510,17 @@ class Ui_MainWindow(object):
     def setupUi(self, MainWindow):
         self._theme_name = "light"
         self._applied_theme_name = None
+        self._applied_with_background = None
+        self._applied_theme_signature = None
         self._background_image = ""
         self._background_opacity = 35
+        self._background_mode = "crop"
+        self._background_blur = 0
+        self._background_darken = 0
+        self._accent_override = ""
+        self._font_family = "Microsoft YaHei"
+        self._font_size = 10
+        self._radius = 6
         self._theme_background_widgets = []
         self._setup_window(MainWindow)
         self._build_base_group()       # groupBox_2：基础设置
@@ -743,13 +1086,6 @@ class Ui_MainWindow(object):
 
         self.theme_preset_combo = QtWidgets.QComboBox()
         self.theme_preset_combo.setObjectName("theme_preset_combo")
-        for key, label in (
-            ("light", "清新浅色"),
-            ("dark", "深色夜间"),
-            ("mint", "薄荷绿"),
-            ("sakura", "樱花粉"),
-        ):
-            self.theme_preset_combo.addItem(label, key)
         theme_form = QtWidgets.QFormLayout()
         theme_form.addRow("配色：", self.theme_preset_combo)
 
@@ -785,7 +1121,154 @@ class Ui_MainWindow(object):
         )
         opacity_row.addWidget(self.theme_opacity_label)
         theme_form.addRow("图片透明度：", opacity_row)
+
+        # ---- 背景显示模式 / 模糊 / 暗化 ------------------------------ #
+        self.theme_bg_mode_combo = QtWidgets.QComboBox()
+        self.theme_bg_mode_combo.setObjectName("theme_bg_mode_combo")
+        for mode_key in _BG_MODES:
+            self.theme_bg_mode_combo.addItem(_BG_MODE_LABELS[mode_key], mode_key)
+        theme_form.addRow("显示模式：", self.theme_bg_mode_combo)
+
+        blur_row = QtWidgets.QHBoxLayout()
+        self.theme_blur_slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.theme_blur_slider.setObjectName("theme_blur_slider")
+        self.theme_blur_slider.setRange(0, 100)
+        self.theme_blur_slider.setSingleStep(1)
+        self.theme_blur_slider.setPageStep(10)
+        blur_row.addWidget(self.theme_blur_slider, 1)
+        self.theme_blur_label = QtWidgets.QLabel("0")
+        self.theme_blur_label.setObjectName("theme_blur_label")
+        self.theme_blur_label.setMinimumWidth(44)
+        self.theme_blur_label.setAlignment(
+            QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter
+        )
+        blur_row.addWidget(self.theme_blur_label)
+        theme_form.addRow("背景模糊：", blur_row)
+
+        darken_row = QtWidgets.QHBoxLayout()
+        self.theme_darken_slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.theme_darken_slider.setObjectName("theme_darken_slider")
+        self.theme_darken_slider.setRange(0, 100)
+        self.theme_darken_slider.setSingleStep(1)
+        self.theme_darken_slider.setPageStep(10)
+        darken_row.addWidget(self.theme_darken_slider, 1)
+        self.theme_darken_label = QtWidgets.QLabel("0")
+        self.theme_darken_label.setObjectName("theme_darken_label")
+        self.theme_darken_label.setMinimumWidth(44)
+        self.theme_darken_label.setAlignment(
+            QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter
+        )
+        darken_row.addWidget(self.theme_darken_label)
+        theme_form.addRow("背景暗化：", darken_row)
         layout.addLayout(theme_form)
+
+        # ---- 强调色 / 字体 / 圆角 ----------------------------------- #
+        accent_box = QtWidgets.QGroupBox("强调色与字体")
+        accent_box.setObjectName("theme_accent_box")
+        accent_form = QtWidgets.QFormLayout(accent_box)
+        accent_row = QtWidgets.QHBoxLayout()
+        self.theme_accent_preview = QtWidgets.QFrame()
+        self.theme_accent_preview.setObjectName("theme_accent_preview")
+        self.theme_accent_preview.setFixedSize(26, 26)
+        accent_row.addWidget(self.theme_accent_preview)
+        self.theme_accent_label = QtWidgets.QLabel("跟随配色")
+        self.theme_accent_label.setObjectName("theme_accent_label")
+        accent_row.addWidget(self.theme_accent_label, 1)
+        self.theme_accent_pick_btn = QtWidgets.QPushButton("自定义强调色…")
+        self.theme_accent_pick_btn.setObjectName("theme_accent_pick_btn")
+        accent_row.addWidget(self.theme_accent_pick_btn)
+        self.theme_accent_reset_btn = QtWidgets.QPushButton("还原")
+        self.theme_accent_reset_btn.setObjectName("theme_accent_reset_btn")
+        accent_row.addWidget(self.theme_accent_reset_btn)
+        accent_form.addRow(accent_row)
+
+        self.theme_font_family_combo = QtWidgets.QComboBox()
+        self.theme_font_family_combo.setObjectName("theme_font_family_combo")
+        for family_key in _FONT_FAMILY_CHOICES:
+            self.theme_font_family_combo.addItem(family_key, family_key)
+        accent_form.addRow("界面字体：", self.theme_font_family_combo)
+
+        size_row = QtWidgets.QHBoxLayout()
+        self.theme_font_size_slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.theme_font_size_slider.setObjectName("theme_font_size_slider")
+        self.theme_font_size_slider.setRange(8, 15)
+        self.theme_font_size_slider.setSingleStep(1)
+        self.theme_font_size_slider.setPageStep(1)
+        size_row.addWidget(self.theme_font_size_slider, 1)
+        self.theme_font_size_label = QtWidgets.QLabel("10pt")
+        self.theme_font_size_label.setObjectName("theme_font_size_label")
+        self.theme_font_size_label.setMinimumWidth(44)
+        self.theme_font_size_label.setAlignment(
+            QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter
+        )
+        size_row.addWidget(self.theme_font_size_label)
+        accent_form.addRow("字体大小：", size_row)
+
+        radius_row = QtWidgets.QHBoxLayout()
+        self.theme_radius_slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.theme_radius_slider.setObjectName("theme_radius_slider")
+        self.theme_radius_slider.setRange(0, 18)
+        self.theme_radius_slider.setSingleStep(1)
+        self.theme_radius_slider.setPageStep(2)
+        radius_row.addWidget(self.theme_radius_slider, 1)
+        self.theme_radius_label = QtWidgets.QLabel("6px")
+        self.theme_radius_label.setObjectName("theme_radius_label")
+        self.theme_radius_label.setMinimumWidth(44)
+        self.theme_radius_label.setAlignment(
+            QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter
+        )
+        radius_row.addWidget(self.theme_radius_label)
+        accent_form.addRow("控件圆角：", radius_row)
+        layout.addWidget(accent_box)
+
+        # ---- 自动切换 / 每日随缘 ------------------------------------ #
+        auto_box = QtWidgets.QGroupBox("自动切换")
+        auto_box.setObjectName("theme_auto_box")
+        auto_form = QtWidgets.QFormLayout(auto_box)
+        self.theme_auto_enable = QtWidgets.QCheckBox("按时段自动切换深浅主题")
+        self.theme_auto_enable.setObjectName("theme_auto_enable")
+        auto_form.addRow(self.theme_auto_enable)
+        self.theme_day_combo = QtWidgets.QComboBox()
+        self.theme_day_combo.setObjectName("theme_day_combo")
+        for key in _LIGHT_THEME_KEYS:
+            self.theme_day_combo.addItem(_THEME_LABELS[key], key)
+        auto_form.addRow("白天主题：", self.theme_day_combo)
+        self.theme_night_combo = QtWidgets.QComboBox()
+        self.theme_night_combo.setObjectName("theme_night_combo")
+        for key in _DARK_THEME_KEYS:
+            self.theme_night_combo.addItem(_THEME_LABELS[key], key)
+        auto_form.addRow("夜间主题：", self.theme_night_combo)
+        time_row = QtWidgets.QHBoxLayout()
+        self.theme_day_time_edit = QtWidgets.QTimeEdit(QtCore.QTime(7, 0))
+        self.theme_day_time_edit.setObjectName("theme_day_time_edit")
+        self.theme_day_time_edit.setDisplayFormat("HH:mm")
+        time_row.addWidget(QtWidgets.QLabel("白天从"))
+        time_row.addWidget(self.theme_day_time_edit)
+        self.theme_night_time_edit = QtWidgets.QTimeEdit(QtCore.QTime(19, 0))
+        self.theme_night_time_edit.setObjectName("theme_night_time_edit")
+        self.theme_night_time_edit.setDisplayFormat("HH:mm")
+        time_row.addWidget(QtWidgets.QLabel("夜间从"))
+        time_row.addWidget(self.theme_night_time_edit)
+        time_row.addStretch(1)
+        auto_form.addRow(time_row)
+        self.theme_auto_hint = QtWidgets.QLabel("开启后每 5 分钟检查一次当前时段。")
+        self.theme_auto_hint.setObjectName("theme_auto_hint")
+        auto_form.addRow(self.theme_auto_hint)
+        layout.addWidget(auto_box)
+
+        # ---- 每日随缘 / 导入导出 ------------------------------------ #
+        extra_row = QtWidgets.QHBoxLayout()
+        self.theme_gacha_btn = QtWidgets.QPushButton("每日随缘抽主题")
+        self.theme_gacha_btn.setObjectName("theme_gacha_btn")
+        extra_row.addWidget(self.theme_gacha_btn)
+        extra_row.addStretch(1)
+        self.theme_export_btn = QtWidgets.QPushButton("导出配色…")
+        self.theme_export_btn.setObjectName("theme_export_btn")
+        extra_row.addWidget(self.theme_export_btn)
+        self.theme_import_btn = QtWidgets.QPushButton("导入配色…")
+        self.theme_import_btn.setObjectName("theme_import_btn")
+        extra_row.addWidget(self.theme_import_btn)
+        layout.addLayout(extra_row)
 
         self.theme_hint_label = QtWidgets.QLabel(
             "背景会显示在设置页和日志区；调整后点击保存。"
@@ -804,6 +1287,47 @@ class Ui_MainWindow(object):
         self.theme_save_btn.setObjectName("theme_save_btn")
         bottom_row.addWidget(self.theme_save_btn)
         layout.addLayout(bottom_row)
+
+        # 预设下拉框 + 缩略图（BASE+ACCENT 双色块）
+        self._refresh_theme_preset_combo()
+
+    def _theme_display_name(self, key):
+        if key.startswith("custom:"):
+            return key[len("custom:"):] + _CUSTOM_THEME_SUFFIX
+        return _THEME_LABELS.get(key, key)
+
+    def _make_theme_icon(self, key):
+        palette = _resolve_theme_key(key)
+        base = _qcolor_safe(palette["BASE"])
+        accent = _qcolor_safe(palette["ACCENT"])
+        icon = QtGui.QPixmap(32, 20)
+        icon.fill(QtCore.Qt.transparent)
+        painter = QtGui.QPainter(icon)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(base)
+        painter.drawRoundedRect(0, 0, 32, 20, 3, 3)
+        painter.setBrush(accent)
+        painter.drawRoundedRect(13, 0, 19, 20, 3, 3)
+        painter.end()
+        return QtGui.QIcon(icon)
+
+    def _refresh_theme_preset_combo(self):
+        combo = self.theme_preset_combo
+        if combo is None:
+            return
+        current = combo.currentData() or self._theme_name
+        combo.blockSignals(True)
+        combo.clear()
+        for key in _THEME_PALETTES:
+            combo.addItem(self._theme_display_name(key), key)
+            combo.setItemIcon(combo.count() - 1, self._make_theme_icon(key))
+        for key in sorted(_load_custom_themes().keys()):
+            combo.addItem(self._theme_display_name(key), key)
+            combo.setItemIcon(combo.count() - 1, self._make_theme_icon(key))
+        index = combo.findData(current)
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        combo.blockSignals(False)
 
     def _build_left_panel(self):
         self.leftPanel = QtWidgets.QWidget()
@@ -824,7 +1348,7 @@ class Ui_MainWindow(object):
         ):
             page = _ThemeBackgroundWidget()
             page.setObjectName(page_name)
-            self._theme_background_widgets.append(page)
+            self._register_background_widget(page)
             page_layout = QtWidgets.QVBoxLayout(page)
             page_layout.setContentsMargins(0, 8, 0, 0)
             scroll = QtWidgets.QScrollArea()
@@ -854,13 +1378,24 @@ class Ui_MainWindow(object):
 
         layout.addWidget(self.settings_tabs)
 
+    def _register_background_widget(self, widget):
+        self._theme_background_widgets.append(widget)
+        # 追加注册的控件立即同步当前背景设置，避免漏刷
+        widget.set_theme_background(
+            self._background_image,
+            self._background_opacity,
+            self._background_mode,
+            self._background_blur,
+            self._background_darken,
+        )
+
     # ================================================================== #
     #  右侧面板：进度 + 日志
     # ================================================================== #
     def _build_right_panel(self):
         self.rightPanel = _ThemeBackgroundWidget()
         self.rightPanel.setObjectName("rightPanel")
-        self._theme_background_widgets.append(self.rightPanel)
+        self._register_background_widget(self.rightPanel)
 
         layout = QtWidgets.QVBoxLayout(self.rightPanel)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -1019,7 +1554,8 @@ class Ui_MainWindow(object):
     def _apply_style(self):
         self._stylesheet_template = """
             QWidget {
-                font-size: 9pt;
+                font-family: @FONT_FAMILY@;
+                font-size: @FONT_SIZE@;
                 color: @TEXT@;
             }
             QWidget#centralwidget {
@@ -1031,10 +1567,9 @@ class Ui_MainWindow(object):
                 color: @TEXT@;
                 background-color: @INPUT@;
                 border: 1px solid @BORDER@;
-                border-radius: 5px;
+                border-radius: @RADIUS_INPUT@;
                 min-height: 26px;
                 padding: 2px 5px;
-                font-size: 9pt;
             }
             QLineEdit:focus, QComboBox:focus,
             QSpinBox:focus, QDoubleSpinBox:focus {
@@ -1046,11 +1581,10 @@ class Ui_MainWindow(object):
                 color: @TEXT@;
                 background-color: @INPUT@;
                 border: 1px solid @BORDER@;
-                border-radius: 6px;
+                border-radius: @RADIUS_BTN@;
                 min-height: 28px;
                 min-width: 72px;
                 padding: 3px 8px;
-                font-size: 9pt;
             }
             QPushButton:hover {
                 background-color: @SURFACE_ALT@;
@@ -1084,7 +1618,6 @@ class Ui_MainWindow(object):
             QRadioButton, QCheckBox {
                 min-height: 22px;
                 spacing: 5px;
-                font-size: 9pt;
             }
             QRadioButton::indicator, QCheckBox::indicator {
                 width: 14px;
@@ -1093,7 +1626,7 @@ class Ui_MainWindow(object):
 
             /* ---- 标签 ---- */
             QLabel {
-                font-size: 9pt;
+                font-size: @FONT_SIZE@;
                 min-height: 20px;
                 background: transparent;
             }
@@ -1101,15 +1634,15 @@ class Ui_MainWindow(object):
             QTabWidget::pane {
                 background-color: @SURFACE@;
                 border: 1px solid @BORDER@;
-                border-radius: 7px;
+                border-radius: @RADIUS_TAB@;
                 top: -1px;
             }
             QTabBar::tab {
                 color: @MUTED@;
                 background-color: @HEADER@;
                 border: 1px solid @BORDER@;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
+                border-top-left-radius: @RADIUS_INPUT@;
+                border-top-right-radius: @RADIUS_INPUT@;
                 min-height: 26px;
                 padding: 4px 11px;
                 margin-right: 3px;
@@ -1128,8 +1661,7 @@ class Ui_MainWindow(object):
                 color: @TEXT@;
                 background-color: @SURFACE@;
                 border: 1px solid @BORDER@;
-                border-radius: 8px;
-                font-size: 9pt;
+                border-radius: @RADIUS_GROUP@;
                 font-weight: bold;
                 margin-top: 10px;
                 padding: 8px 8px 6px 8px;
@@ -1150,7 +1682,7 @@ class Ui_MainWindow(object):
                 background-color: @SURFACE@;
                 alternate-background-color: @SURFACE_ALT@;
                 border: 1px solid @BORDER@;
-                border-radius: 7px;
+                border-radius: @RADIUS_LOG@;
                 selection-background-color: @SELECT@;
                 selection-color: @SELECT_TEXT@;
             }
@@ -1173,7 +1705,7 @@ class Ui_MainWindow(object):
                 color: @ACCENT_TEXT@;
                 background-color: @TOOLTIP@;
                 border: 1px solid @TOOLTIP@;
-                border-radius: 4px;
+                border-radius: @RADIUS_INPUT@;
                 padding: 4px 7px;
             }
 
@@ -1181,13 +1713,13 @@ class Ui_MainWindow(object):
             QSlider::groove:horizontal {
                 height: 8px;
                 background: @BORDER@;
-                border-radius: 4px;
+                border-radius: @RADIUS_INPUT@;
             }
             QSlider::handle:horizontal {
                 width: 18px;
                 height: 18px;
                 margin: -6px 0;
-                border-radius: 9px;
+                border-radius: @RADIUS_SLIDER@;
                 background: @ACCENT@;
             }
 
@@ -1196,14 +1728,13 @@ class Ui_MainWindow(object):
                 color: @TEXT@;
                 background-color: @HEADER@;
                 border: 1px solid @BORDER@;
-                border-radius: 6px;
+                border-radius: @RADIUS_BTN@;
                 min-height: 28px;
                 text-align: center;
-                font-size: 11pt;
             }
             QProgressBar::chunk {
                 background-color: @ACCENT@;
-                border-radius: 5px;
+                border-radius: @RADIUS_INPUT@;
             }
 
             QScrollBar:vertical {
@@ -1233,13 +1764,13 @@ class Ui_MainWindow(object):
 
             /* ---- 日志区 ---- */
             QTextBrowser {
-                font-size: 11pt;
+                font-size: @FONT_SIZE@;
                 line-height: 145%;
                 selection-background-color: @ACCENT@;
                 selection-color: @ACCENT_TEXT@;
             }
             QCheckBox#log_follow {
-                font-size: 9.5pt;
+                font-size: @FONT_SIZE@;
                 color: @MUTED@;
             }
             QPushButton#log_copy_btn,
@@ -1247,7 +1778,6 @@ class Ui_MainWindow(object):
                 min-width: 58px;
                 min-height: 26px;
                 padding: 3px 10px;
-                font-size: 9.5pt;
             }
         """
         self.apply_theme(
@@ -1256,25 +1786,152 @@ class Ui_MainWindow(object):
             self._background_opacity,
         )
 
-    def apply_theme(self, theme_name, background_image="", background_opacity=35):
-        theme_name = theme_name if theme_name in _THEME_PALETTES else "light"
-        palette = _THEME_PALETTES[theme_name]
+    @staticmethod
+    def _has_background(background_image):
+        return bool(str(background_image or "").strip())
+
+    @staticmethod
+    def _soften_surface_color(color_value, background_opacity):
+        """有背景图时降低面板底色不透明度，让背景能透出来。
+
+        颜色形如 #RRGGBB 或 rgba(r,g,b,a)，a 为 0-255。
+        """
+        color_value = str(color_value).strip()
+        match = re.match(r"rgba\((\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)", color_value)
+        if match:
+            r, g, b, alpha = (
+                int(part) for part in match.groups()
+            )
+        else:
+            hex_match = re.match(r"#([0-9a-fA-F]{6})$", color_value)
+            if not hex_match:
+                return color_value
+            value = hex_match.group(1)
+            r, g, b = (
+                int(value[i : i + 2], 16) for i in (0, 2, 4)
+            )
+            alpha = 255
+        opacity = max(0, min(100, int(background_opacity)))
+        # 背景越不透明，面板越透明；再压一层保证不完全遮死
+        alpha = int(alpha * (1.0 - opacity / 100.0) * 0.45)
+        alpha = max(10, alpha)
+        return "rgba(%d,%d,%d,%d)" % (r, g, b, alpha)
+
+    def _theme_signature(
+        self,
+        theme_name,
+        has_background,
+        accent_override,
+        font_family,
+        font_size,
+        radius,
+        background_mode,
+        background_blur,
+        background_darken,
+    ):
+        return (
+            theme_name,
+            has_background,
+            str(accent_override or ""),
+            font_family,
+            font_size,
+            radius,
+            background_mode,
+            background_blur,
+            background_darken,
+        )
+
+    def apply_theme(
+        self,
+        theme_name,
+        background_image="",
+        background_opacity=35,
+        accent_override="",
+        font_family="Microsoft YaHei",
+        font_size=10,
+        radius=6,
+        background_mode="crop",
+        background_blur=0,
+        background_darken=0,
+    ):
+        theme_name = str(theme_name or "light")
+        if theme_name not in _THEME_PALETTES and not theme_name.startswith("custom:"):
+            theme_name = "light"
+        palette = dict(_resolve_theme_key(theme_name))
+        has_background = self._has_background(background_image)
+        accent_override = str(accent_override or "").strip()
+        font_family = _pick_font_family(font_family)
+        font_size = _pick_font_size(font_size)
+        radius = _pick_radius(radius)
+        background_mode = _pick_mode(background_mode)
+        background_blur = max(0, min(100, int(background_blur or 0)))
+        background_darken = max(0, min(100, int(background_darken or 0)))
+
+        if accent_override:
+            accent = _qcolor_safe(accent_override)
+            hover = _lightness_shifted(accent, -0.12)
+            pressed = _lightness_shifted(accent, 0.42)
+            palette["ACCENT"] = accent.name()
+            palette["ACCENT_HOVER"] = hover.name()
+            palette["ACCENT_PRESSED"] = pressed.name()
+            palette["FOCUS"] = _lightness_shifted(accent, 0.15).name()
+
+        if has_background:
+            for surface_key in ("SURFACE", "SURFACE_ALT", "HEADER", "SELECT"):
+                palette[surface_key] = self._soften_surface_color(
+                    palette[surface_key], background_opacity
+                )
+
         for background_widget in self._theme_background_widgets:
             background_widget.set_theme_background(
-                background_image, background_opacity
+                background_image,
+                background_opacity,
+                background_mode,
+                background_blur,
+                background_darken,
             )
-        if theme_name != self._applied_theme_name:
+
+        signature = self._theme_signature(
+            theme_name,
+            has_background,
+            accent_override,
+            font_family,
+            font_size,
+            radius,
+            background_mode,
+            background_blur,
+            background_darken,
+        )
+        if signature != self._applied_theme_signature:
             stylesheet = self._stylesheet_template
-            for key, value in palette.items():
+            replacements = dict(palette)
+            replacements["FONT_FAMILY"] = "'" + font_family + "'"
+            replacements["FONT_SIZE"] = "%dpt" % font_size
+            replacements["RADIUS_INPUT"] = "%dpx" % max(1, radius // 2)
+            replacements["RADIUS_BTN"] = "%dpx" % radius
+            replacements["RADIUS_GROUP"] = "%dpx" % max(1, radius + 2)
+            replacements["RADIUS_TAB"] = "%dpx" % max(1, radius + 1)
+            replacements["RADIUS_SLIDER"] = "%dpx" % max(3, radius + 3)
+            replacements["RADIUS_LOG"] = "%dpx" % max(1, radius + 2)
+            for key, value in replacements.items():
                 stylesheet = stylesheet.replace("@%s@" % key, value)
             self.centralwidget.setStyleSheet(stylesheet)
             self._applied_theme_name = theme_name
+            self._applied_with_background = has_background
+            self._applied_theme_signature = signature
         self.run_log.viewport().setStyleSheet("background: transparent;")
         self._theme_name = theme_name
         self._background_image = background_image or ""
         self._background_opacity = max(
             0, min(100, int(background_opacity))
         )
+        self._background_mode = background_mode
+        self._background_blur = background_blur
+        self._background_darken = background_darken
+        self._accent_override = accent_override
+        self._font_family = font_family
+        self._font_size = font_size
+        self._radius = radius
 
     # ================================================================== #
     #  信号槽连接

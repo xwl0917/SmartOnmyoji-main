@@ -2,10 +2,24 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from modules.ui import Ui_MainWindow
+
+
+def _render_pixel(widget, position, background_widgets, image_path, opacity):
+    for background_widget in background_widgets:
+        if background_widget is not widget:
+            background_widget.set_theme_background("", 0)
+    widget.set_theme_background(image_path, opacity)
+    image = QtGui.QImage(
+        widget.size(), QtGui.QImage.Format_ARGB32_Premultiplied
+    )
+    image.fill(QtCore.Qt.transparent)
+    widget.render(image)
+    return image.pixelColor(position)
 
 
 class ThemeSettingsUiTests(unittest.TestCase):
@@ -23,11 +37,28 @@ class ThemeSettingsUiTests(unittest.TestCase):
         self.assertEqual(ui.settings_tabs.count(), 4)
         self.assertEqual(ui.settings_tabs.tabText(2), "高级设置")
         self.assertEqual(ui.settings_tabs.tabText(3), "主题")
-        self.assertEqual(ui.theme_preset_combo.count(), 4)
+        self.assertEqual(ui.theme_preset_combo.count(), 8)
         self.assertEqual(ui.theme_opacity_slider.minimum(), 0)
         self.assertEqual(ui.theme_opacity_slider.maximum(), 100)
         self.assertFalse(hasattr(ui, "theme_settings_btn"))
         window.close()
+
+    def test_startup_auto_theme_refreshes_applied_styles(self):
+        from smart_onmyoji_start import MainWindow
+
+        probe = Mock()
+        probe.theme_auto_enable.isChecked.return_value = True
+        probe.theme_day_time_edit.time.return_value = QtCore.QTime(0, 0)
+        probe.theme_night_time_edit.time.return_value = QtCore.QTime(23, 59)
+        probe.theme_day_combo.currentData.return_value = "dark"
+        probe.theme_night_combo.currentData.return_value = "dark"
+        probe.theme_preset_combo.currentData.return_value = "light"
+        probe.theme_preset_combo.findData.return_value = 1
+
+        MainWindow._apply_auto_theme_for_current_time(probe, startup=True)
+
+        probe.theme_preset_combo.setCurrentIndex.assert_called_once_with(1)
+        probe._preview_theme_from_controls.assert_called_once_with()
 
     def test_background_is_applied_to_each_tab_and_log_panel(self):
         window = QtWidgets.QMainWindow()
@@ -58,18 +89,38 @@ class ThemeSettingsUiTests(unittest.TestCase):
             page_widget = ui.settings_tabs.widget(0)
             ui.apply_theme("sakura", image_path, 0)
             self.application.processEvents()
-            transparent_pixel = page_widget.grab().toImage().pixelColor(1, 2)
+            transparent_pixel = _render_pixel(
+                page_widget,
+                QtCore.QPoint(1, 2),
+                ui._theme_background_widgets,
+                image_path,
+                0,
+            )
             log_pixel_position = ui.run_log.mapTo(
                 ui.rightPanel, QtCore.QPoint(20, 20)
             )
-            transparent_log_pixel = ui.rightPanel.grab().toImage().pixelColor(
-                log_pixel_position
+            transparent_log_pixel = _render_pixel(
+                ui.rightPanel,
+                log_pixel_position,
+                ui._theme_background_widgets,
+                image_path,
+                0,
             )
             ui.apply_theme("sakura", image_path, 100)
             self.application.processEvents()
-            opaque_pixel = page_widget.grab().toImage().pixelColor(1, 2)
-            opaque_log_pixel = ui.rightPanel.grab().toImage().pixelColor(
-                log_pixel_position
+            opaque_pixel = _render_pixel(
+                page_widget,
+                QtCore.QPoint(1, 2),
+                ui._theme_background_widgets,
+                image_path,
+                100,
+            )
+            opaque_log_pixel = _render_pixel(
+                ui.rightPanel,
+                log_pixel_position,
+                ui._theme_background_widgets,
+                image_path,
+                100,
             )
             self.assertNotEqual(transparent_pixel, opaque_pixel)
             self.assertNotEqual(transparent_log_pixel, opaque_log_pixel)
@@ -91,19 +142,35 @@ class ThemeSettingsUiTests(unittest.TestCase):
                     )
                 ui.apply_theme("sakura", image_path, 0)
                 self.application.processEvents()
-                transparent_content_pixel = page.grab().toImage().pixelColor(
-                    content_pixel_position
+                transparent_content_pixel = _render_pixel(
+                    page,
+                    content_pixel_position,
+                    ui._theme_background_widgets,
+                    image_path,
+                    0,
                 )
-                transparent_area_pixel = page.grab().toImage().pixelColor(
-                    image_area_position
+                transparent_area_pixel = _render_pixel(
+                    page,
+                    image_area_position,
+                    ui._theme_background_widgets,
+                    image_path,
+                    0,
                 )
                 ui.apply_theme("sakura", image_path, 100)
                 self.application.processEvents()
-                opaque_content_pixel = page.grab().toImage().pixelColor(
-                    content_pixel_position
+                opaque_content_pixel = _render_pixel(
+                    page,
+                    content_pixel_position,
+                    ui._theme_background_widgets,
+                    image_path,
+                    100,
                 )
-                opaque_area_pixel = page.grab().toImage().pixelColor(
-                    image_area_position
+                opaque_area_pixel = _render_pixel(
+                    page,
+                    image_area_position,
+                    ui._theme_background_widgets,
+                    image_path,
+                    100,
                 )
                 self.assertNotEqual(
                     transparent_content_pixel,

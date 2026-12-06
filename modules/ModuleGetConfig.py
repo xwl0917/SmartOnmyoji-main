@@ -209,7 +209,7 @@ class ReadConfigFile:
         _invalidate_other_setting_cache()
 
     def read_theme_settings(self):
-        """读取主题、背景图片和背景透明度设置。"""
+        """读取主题、背景与外观设置；缺失键回退默认值（向后兼容旧配置）。"""
         config_ini = ConfigParser(interpolation=None)
         if not exists(self.file_path):
             raise FileNotFoundError("配置文件不存在！")
@@ -225,10 +225,75 @@ class ReadConfigFile:
         except ValueError:
             background_opacity = 35
         background_opacity = max(0, min(100, background_opacity))
-        return theme_name, background_image, background_opacity
+        background_mode = config_ini.get("theme", "background_mode", fallback="crop")
+        if background_mode not in ("crop", "stretch", "fit"):
+            background_mode = "crop"
+        try:
+            background_blur = config_ini.getint(
+                "theme", "background_blur", fallback=0
+            )
+        except ValueError:
+            background_blur = 0
+        try:
+            background_darken = config_ini.getint(
+                "theme", "background_darken", fallback=0
+            )
+        except ValueError:
+            background_darken = 0
+        accent_override = config_ini.get("theme", "accent_override", fallback="")
+        font_family = config_ini.get(
+            "theme", "font_family", fallback="Microsoft YaHei"
+        )
+        try:
+            font_size = config_ini.getint("theme", "font_size", fallback=10)
+        except ValueError:
+            font_size = 10
+        try:
+            radius = config_ini.getint("theme", "radius", fallback=6)
+        except ValueError:
+            radius = 6
+        auto_enable = config_ini.getboolean(
+            "theme", "auto_switch_enabled", fallback=False
+        )
+        day_theme = config_ini.get("theme", "auto_day_theme", fallback="light")
+        night_theme = config_ini.get("theme", "auto_night_theme", fallback="dark")
+        day_time = config_ini.get("theme", "auto_day_time", fallback="07:00")
+        night_time = config_ini.get("theme", "auto_night_time", fallback="19:00")
+        return {
+            "theme_name": theme_name,
+            "background_image": background_image,
+            "background_opacity": background_opacity,
+            "background_mode": background_mode,
+            "background_blur": max(0, min(100, background_blur)),
+            "background_darken": max(0, min(100, background_darken)),
+            "accent_override": accent_override,
+            "font_family": font_family,
+            "font_size": max(8, min(15, font_size)),
+            "radius": max(0, min(18, radius)),
+            "auto_enable": bool(auto_enable),
+            "auto_day_theme": day_theme,
+            "auto_night_theme": night_theme,
+            "auto_day_time": day_time,
+            "auto_night_time": night_time,
+        }
 
     def write_theme_settings(
-        self, theme_name, background_image="", background_opacity=35
+        self,
+        theme_name,
+        background_image="",
+        background_opacity=35,
+        background_mode="crop",
+        background_blur=0,
+        background_darken=0,
+        accent_override="",
+        font_family="Microsoft YaHei",
+        font_size=10,
+        radius=6,
+        auto_enable=False,
+        auto_day_theme="light",
+        auto_night_theme="dark",
+        auto_day_time="07:00",
+        auto_night_time="19:00",
     ):
         """保存主题设置，不改动其他配置项。"""
         config_ini = ConfigParser(
@@ -248,8 +313,41 @@ class ReadConfigFile:
             "background_opacity",
             str(max(0, min(100, int(background_opacity)))),
         )
+        config_ini.set(
+            "theme",
+            "background_mode",
+            str(background_mode if background_mode in ("crop", "stretch", "fit") else "crop"),
+        )
+        config_ini.set(
+            "theme",
+            "background_blur",
+            str(max(0, min(100, int(background_blur)))),
+        )
+        config_ini.set(
+            "theme",
+            "background_darken",
+            str(max(0, min(100, int(background_darken)))),
+        )
+        config_ini.set("theme", "accent_override", str(accent_override or ""))
+        config_ini.set("theme", "font_family", str(font_family or "Microsoft YaHei"))
+        config_ini.set(
+            "theme", "font_size", str(max(8, min(15, int(font_size))))
+        )
+        config_ini.set("theme", "radius", str(max(0, min(18, int(radius)))))
+        config_ini.set(
+            "theme", "auto_switch_enabled", "True" if auto_enable else "False"
+        )
+        config_ini.set("theme", "auto_day_theme", str(auto_day_theme or "light"))
+        config_ini.set(
+            "theme", "auto_night_theme", str(auto_night_theme or "dark")
+        )
+        config_ini.set("theme", "auto_day_time", str(auto_day_time or "07:00"))
+        config_ini.set(
+            "theme", "auto_night_time", str(auto_night_time or "19:00")
+        )
         with open(self.file_path, "w", encoding="utf-8-sig") as config_file:
             config_ini.write(config_file)
+        _invalidate_other_setting_cache()
 
     def writ_config_ui_info(self, info):
         config_ini = ConfigParser(comment_prefixes='/', allow_no_value=True, interpolation=None)  # 保留注释

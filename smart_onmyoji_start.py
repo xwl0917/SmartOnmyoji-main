@@ -16,12 +16,16 @@ from time import sleep
 import urllib.request
 
 import PyQt5.QtCore
-from PyQt5.QtGui import QIcon, QPixmap, QTextCursor
+from PyQt5 import QtCore
+from PyQt5.QtGui import QIcon, QPixmap, QTextCursor, QKeySequence
 from PyQt5.QtWidgets import (
     QMainWindow,
     QApplication,
     QFileDialog,
     QMessageBox,
+    QShortcut,
+    QColorDialog,
+    QTimeEdit,
 )
 from pynput.mouse import Listener
 from win32gui import GetClientRect, GetParent, IsWindow, ScreenToClient, WindowFromPoint
@@ -46,6 +50,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, ui_info, target_file_name_list):
         QMainWindow.__init__(self)
         Ui_MainWindow.__init__(self)
+        self._accent_override = ""
+        self._theme_auto_timer = None
         super(MainWindow).__init__()
         self.setupUi(self)  # 继承UI类，下面进行信号与槽的绑定和修改
         self.matching_thread = None
@@ -178,22 +184,65 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
         self._theme_settings = ReadConfigFile().read_theme_settings()
         try:
-            self.apply_theme(*self._theme_settings)
+            self.apply_theme(**self._theme_settings)
         except ValueError as error:
             print("<br>主题背景加载失败：%s" % error)
-            self._theme_settings = (
-                self._theme_settings[0],
-                "",
-                self._theme_settings[2],
-            )
-            self.apply_theme(*self._theme_settings)
-        theme_index = self.theme_preset_combo.findData(self._theme_settings[0])
+            self._theme_settings["background_image"] = ""
+            self.apply_theme(**self._theme_settings)
+        settings = self._theme_settings
+        theme_index = self.theme_preset_combo.findData(settings["theme_name"])
         self.theme_preset_combo.setCurrentIndex(max(0, theme_index))
-        self.theme_background_path.setText(self._theme_settings[1])
-        self.theme_background_path.setToolTip(self._theme_settings[1])
-        self.theme_opacity_slider.setValue(self._theme_settings[2])
-        self.theme_opacity_label.setText("%d%%" % self._theme_settings[2])
+        self.theme_background_path.setText(settings["background_image"])
+        self.theme_background_path.setToolTip(settings["background_image"])
+        self.theme_opacity_slider.setValue(settings["background_opacity"])
+        self.theme_opacity_label.setText(
+            "%d%%" % settings["background_opacity"]
+        )
+        self.theme_bg_mode_combo.setCurrentIndex(
+            max(0, self.theme_bg_mode_combo.findData(settings["background_mode"]))
+        )
+        self.theme_blur_slider.setValue(settings["background_blur"])
+        self.theme_blur_label.setText(str(settings["background_blur"]))
+        self.theme_darken_slider.setValue(settings["background_darken"])
+        self.theme_darken_label.setText(str(settings["background_darken"]))
+        self.theme_font_family_combo.setCurrentIndex(
+            max(
+                0,
+                self.theme_font_family_combo.findData(settings["font_family"]),
+            )
+        )
+        self.theme_font_size_slider.setValue(settings["font_size"])
+        self.theme_font_size_label.setText("%dpt" % settings["font_size"])
+        self.theme_radius_slider.setValue(settings["radius"])
+        self.theme_radius_label.setText("%dpx" % settings["radius"])
+        if settings["accent_override"]:
+            self.theme_accent_label.setText(settings["accent_override"])
+        self.theme_auto_enable.setChecked(settings["auto_enable"])
+        self.theme_day_combo.setCurrentIndex(
+            max(
+                0,
+                self.theme_day_combo.findData(settings["auto_day_theme"]),
+            )
+        )
+        self.theme_night_combo.setCurrentIndex(
+            max(
+                0,
+                self.theme_night_combo.findData(settings["auto_night_theme"]),
+            )
+        )
+        self._set_time_edit(self.theme_day_time_edit, settings["auto_day_time"])
+        self._set_time_edit(
+            self.theme_night_time_edit, settings["auto_night_time"]
+        )
+        self._update_accent_preview()
         self.theme_hint_label.setText("背景已应用到设置页和日志区。")
+        # 恢复上次保存的自动切换状态（未保存则按配置读取结果）
+        self._apply_auto_theme_for_current_time(startup=True)
+        if settings["auto_enable"]:
+            self._ensure_theme_auto_timer()
+        # Ctrl+T 一键深浅切换
+        self._theme_shortcut = QShortcut(QKeySequence("Ctrl+T"), self)
+        self._theme_shortcut.activated.connect(self._toggle_theme_light_dark)
 
         # 设置界面上显示的匹配目标文件夹的选项名称
         for i in range(len(target_file_name_list)):
@@ -224,6 +273,42 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.theme_opacity_slider.valueChanged.connect(
             self._preview_theme_from_controls
         )
+        self.theme_bg_mode_combo.currentIndexChanged.connect(
+            self._preview_theme_from_controls
+        )
+        self.theme_blur_slider.valueChanged.connect(
+            self._update_theme_blur_label
+        )
+        self.theme_blur_slider.valueChanged.connect(
+            self._preview_theme_from_controls
+        )
+        self.theme_darken_slider.valueChanged.connect(
+            self._update_theme_darken_label
+        )
+        self.theme_darken_slider.valueChanged.connect(
+            self._preview_theme_from_controls
+        )
+        self.theme_accent_pick_btn.clicked.connect(self._pick_accent_color)
+        self.theme_accent_reset_btn.clicked.connect(self._reset_accent_color)
+        self.theme_font_family_combo.currentIndexChanged.connect(
+            self._preview_theme_from_controls
+        )
+        self.theme_font_size_slider.valueChanged.connect(
+            self._update_theme_font_size_label
+        )
+        self.theme_font_size_slider.valueChanged.connect(
+            self._preview_theme_from_controls
+        )
+        self.theme_radius_slider.valueChanged.connect(
+            self._update_theme_radius_label
+        )
+        self.theme_radius_slider.valueChanged.connect(
+            self._preview_theme_from_controls
+        )
+        self.theme_gacha_btn.clicked.connect(self._roll_daily_theme)
+        self.theme_export_btn.clicked.connect(self._export_theme_palette)
+        self.theme_import_btn.clicked.connect(self._import_theme_palette)
+        self.theme_auto_enable.toggled.connect(self._on_auto_theme_toggled)
         self.theme_choose_image_btn.clicked.connect(self._choose_theme_image)
         self.theme_clear_image_btn.clicked.connect(self._clear_theme_image)
         self.theme_reset_btn.clicked.connect(self._reset_theme_controls)
@@ -560,22 +645,259 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         except Exception as error:
             print(f"<br>保存程序多开配置失败：{error}")
 
+    # ------------------------------------------------------------------ #
+    #  主题设置
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _set_time_edit(time_edit, text):
+        try:
+            hour, minute = str(text or "").split(":")[:2]
+            time_edit.setTime(
+                QtCore.QTime(
+                    max(0, min(23, int(hour))),
+                    max(0, min(59, int(minute))),
+                )
+            )
+        except (ValueError, TypeError):
+            pass
+
     def _theme_control_values(self):
-        return (
-            self.theme_preset_combo.currentData(),
-            self.theme_background_path.text(),
-            self.theme_opacity_slider.value(),
+        """收集全部主题设置，键与 ReadConfigFile.write_theme_settings 对齐。"""
+        return dict(
+            theme_name=self.theme_preset_combo.currentData(),
+            background_image=self.theme_background_path.text(),
+            background_opacity=self.theme_opacity_slider.value(),
+            background_mode=self.theme_bg_mode_combo.currentData(),
+            background_blur=self.theme_blur_slider.value(),
+            background_darken=self.theme_darken_slider.value(),
+            accent_override=self._accent_override,
+            font_family=self.theme_font_family_combo.currentData(),
+            font_size=self.theme_font_size_slider.value(),
+            radius=self.theme_radius_slider.value(),
+            auto_enable=self.theme_auto_enable.isChecked(),
+            auto_day_theme=self.theme_day_combo.currentData(),
+            auto_night_theme=self.theme_night_combo.currentData(),
+            auto_day_time=self.theme_day_time_edit.time().toString("HH:mm"),
+            auto_night_time=self.theme_night_time_edit.time().toString("HH:mm"),
         )
 
     def _preview_theme_from_controls(self, _value=None):
         try:
-            self.apply_theme(*self._theme_control_values())
+            self.apply_theme(**self._theme_control_values())
             self.theme_hint_label.setText("预览已更新，点击“保存主题”以保留设置。")
         except ValueError as error:
             QMessageBox.warning(self, "主题预览失败", str(error))
 
     def _update_theme_opacity_label(self, value):
         self.theme_opacity_label.setText("%d%%" % value)
+
+    def _update_theme_blur_label(self, value):
+        self.theme_blur_label.setText(str(value))
+
+    def _update_theme_darken_label(self, value):
+        self.theme_darken_label.setText(str(value))
+
+    def _update_theme_font_size_label(self, value):
+        self.theme_font_size_label.setText("%dpt" % value)
+
+    def _update_theme_radius_label(self, value):
+        self.theme_radius_label.setText("%dpx" % value)
+
+    def _update_accent_preview(self):
+        palette = self._resolve_current_palette()
+        self.theme_accent_preview.setStyleSheet(
+            "background-color: %s; border: 1px solid #888;"
+            % palette["ACCENT"]
+        )
+
+    def _resolve_current_palette(self):
+        from modules.ui import _resolve_theme_key
+
+        palette = dict(_resolve_theme_key(self.theme_preset_combo.currentData()))
+        if self._accent_override:
+            palette["ACCENT"] = self._accent_override
+        return palette
+
+    def _pick_accent_color(self):
+        initial = self._accent_override or self._resolve_current_palette()["ACCENT"]
+        color = QColorDialog.getColor(
+            QtGui.QColor(initial), self, "选择强调色"
+        )
+        if not color.isValid():
+            return
+        self._accent_override = color.name()
+        self.theme_accent_label.setText(color.name())
+        self._update_accent_preview()
+        self._preview_theme_from_controls()
+
+    def _reset_accent_color(self):
+        self._accent_override = ""
+        self.theme_accent_label.setText("跟随配色")
+        self._update_accent_preview()
+        self._preview_theme_from_controls()
+
+    def _toggle_theme_light_dark(self):
+        current = self.theme_preset_combo.currentData()
+        from modules.ui import _LIGHT_THEME_KEYS, _DARK_THEME_KEYS
+
+        target_list = (
+            _DARK_THEME_KEYS if current in _LIGHT_THEME_KEYS else _LIGHT_THEME_KEYS
+        )
+        target = target_list[0] if current in _LIGHT_THEME_KEYS else target_list[-1]
+        index = self.theme_preset_combo.findData(target)
+        if index < 0:
+            return
+        self.theme_preset_combo.setCurrentIndex(index)
+        self.theme_hint_label.setText("已切换到「%s」（Ctrl+T 可随时切换）。"
+                                       % self.theme_preset_combo.currentText())
+
+    def _on_auto_theme_toggled(self, checked):
+        if checked:
+            self._ensure_theme_auto_timer()
+            self._apply_auto_theme_for_current_time()
+        else:
+            timer = getattr(self, "_theme_auto_timer", None)
+            if timer is not None:
+                timer.stop()
+
+    def _ensure_theme_auto_timer(self):
+        timer = getattr(self, "_theme_auto_timer", None)
+        if timer is None:
+            timer = QtCore.QTimer(self)
+            timer.setInterval(5 * 60 * 1000)
+            timer.timeout.connect(self._apply_auto_theme_for_current_time)
+            self._theme_auto_timer = timer
+        timer.start()
+
+    def _apply_auto_theme_for_current_time(self, startup=False):
+        if not self.theme_auto_enable.isChecked():
+            return
+        now = QtCore.QTime.currentTime()
+        day_start = self.theme_day_time_edit.time()
+        night_start = self.theme_night_time_edit.time()
+        is_daytime = (
+            day_start <= now < night_start
+            if day_start <= night_start
+            else not (night_start <= now < day_start)
+        )
+        target_key = (
+            self.theme_day_combo.currentData()
+            if is_daytime
+            else self.theme_night_combo.currentData()
+        )
+        if target_key == self.theme_preset_combo.currentData():
+            return
+        index = self.theme_preset_combo.findData(target_key)
+        if index >= 0:
+            self.theme_preset_combo.setCurrentIndex(index)
+            if startup:
+                self._preview_theme_from_controls()
+            else:
+                self.theme_hint_label.setText(
+                    "已按时间段自动切换到「%s」。"
+                    % self.theme_preset_combo.currentText()
+                )
+
+    def _roll_daily_theme(self):
+        from modules.ui import _THEME_LABELS
+
+        current = self.theme_preset_combo.currentData()
+        candidates = [
+            key
+            for key in _THEME_LABELS
+            if key != current
+        ]
+        picked = random.choice(candidates)
+        index = self.theme_preset_combo.findData(picked)
+        if index < 0:
+            return
+        self.theme_preset_combo.setCurrentIndex(index)
+        if picked == "gold":
+            QMessageBox.information(
+                self, "SSR！", "恭喜抽中 SSR 主题「鎏金夜（阴阳师）」！"
+            )
+        else:
+            self.theme_hint_label.setText(
+                "今日随缘抽中「%s」，点击保存后生效。"
+                % self.theme_preset_combo.currentText()
+            )
+
+    def _export_theme_palette(self):
+        from modules.ui import _resolve_theme_key, _PALETTE_KEYS
+
+        palette = _resolve_theme_key(self.theme_preset_combo.currentData())
+        name = self.theme_preset_combo.currentText()
+        payload = {
+            "__smartonmyoji_theme_export__": True,
+            "name": name,
+            "palette": {key: palette[key] for key in _PALETTE_KEYS},
+        }
+        default_name = re.sub(r'[\\/:*?"<>|]', "_", name) + ".json"
+        file_path, _filter = QFileDialog.getSaveFileName(
+            self, "导出配色", default_name, "主题配色 (*.json)"
+        )
+        if not file_path:
+            return
+        try:
+            with open(file_path, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=2)
+        except OSError as error:
+            QMessageBox.warning(self, "导出失败", "无法写入文件：\n%s" % error)
+            return
+        self.theme_hint_label.setText("配色已导出到 %s" % file_path)
+
+    def _import_theme_palette(self):
+        from modules.ui import _load_custom_themes, _save_custom_themes
+
+        file_path, _filter = QFileDialog.getOpenFileName(
+            self, "导入配色", "", "主题配色 (*.json)"
+        )
+        if not file_path:
+            return
+        try:
+            with open(file_path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "导入失败", "无法读取文件：\n%s" % error)
+            return
+        if not isinstance(data, dict) or not data.get(
+            "__smartonmyoji_theme_export__"
+        ):
+            QMessageBox.warning(
+                self, "导入失败", "文件格式不正确，不是有效的主题配色文件。"
+            )
+            return
+        palette = data.get("palette")
+        if not isinstance(palette, dict):
+            QMessageBox.warning(self, "导入失败", "配色数据缺失。")
+            return
+        from modules.ui import _validate_palette
+
+        if not _validate_palette(palette):
+            QMessageBox.warning(
+                self, "导入失败", "配色数据不完整或颜色值无效。"
+            )
+            return
+        base_name = str(data.get("name") or "自定义主题").strip() or "自定义主题"
+        palettes = _load_custom_themes()
+        name = base_name
+        serial = 2
+        while ("custom:" + name) in palettes:
+            name = "%s (%d)" % (base_name, serial)
+            serial += 1
+        key = "custom:" + name
+        palettes[key] = {k: str(v) for k, v in palette.items()}
+        if not _save_custom_themes(palettes):
+            QMessageBox.warning(
+                self, "导入失败", "无法写入自定义主题文件，请检查权限。"
+            )
+            return
+        self._refresh_theme_preset_combo()
+        index = self.theme_preset_combo.findData(key)
+        if index >= 0:
+            self.theme_preset_combo.setCurrentIndex(index)
+        self._preview_theme_from_controls()
+        self.theme_hint_label.setText("已导入自定义主题「%s」。" % name)
 
     def _choose_theme_image(self):
         image_path, _filter = QFileDialog.getOpenFileName(
@@ -605,13 +927,20 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.theme_background_path.clear()
         self.theme_background_path.setToolTip("")
         self.theme_opacity_slider.setValue(35)
+        self.theme_bg_mode_combo.setCurrentIndex(0)
+        self.theme_blur_slider.setValue(0)
+        self.theme_darken_slider.setValue(0)
+        self.theme_font_family_combo.setCurrentIndex(0)
+        self.theme_font_size_slider.setValue(10)
+        self.theme_radius_slider.setValue(6)
+        self._reset_accent_color()
         self._preview_theme_from_controls()
 
     def _save_theme_settings(self):
         settings = self._theme_control_values()
         try:
-            self.apply_theme(*settings)
-            ReadConfigFile().write_theme_settings(*settings)
+            self.apply_theme(**settings)
+            ReadConfigFile().write_theme_settings(**settings)
         except (OSError, ValueError) as error:
             self.theme_hint_label.setText("保存失败，请检查设置或文件权限。")
             QMessageBox.warning(
