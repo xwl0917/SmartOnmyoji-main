@@ -6,6 +6,7 @@
 import json
 import os
 import pathlib
+import random
 import re
 import subprocess
 import sys
@@ -17,7 +18,7 @@ import urllib.request
 
 import PyQt5.QtCore
 from PyQt5 import QtCore
-from PyQt5.QtGui import QIcon, QPixmap, QTextCursor, QKeySequence
+from PyQt5.QtGui import QColor, QIcon, QPixmap, QTextCursor, QKeySequence
 from PyQt5.QtWidgets import (
     QMainWindow,
     QApplication,
@@ -721,7 +722,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     def _pick_accent_color(self):
         initial = self._accent_override or self._resolve_current_palette()["ACCENT"]
         color = QColorDialog.getColor(
-            QtGui.QColor(initial), self, "选择强调色"
+            QColor(initial), self, "选择强调色"
         )
         if not color.isValid():
             return

@@ -2,7 +2,7 @@
 import os
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
@@ -58,6 +58,116 @@ class ThemeSettingsUiTests(unittest.TestCase):
         MainWindow._apply_auto_theme_for_current_time(probe, startup=True)
 
         probe.theme_preset_combo.setCurrentIndex.assert_called_once_with(1)
+        probe._preview_theme_from_controls.assert_called_once_with()
+
+    def test_roll_daily_theme_uses_random_choice(self):
+        from smart_onmyoji_start import MainWindow
+
+        probe = Mock()
+        probe.theme_preset_combo.currentData.return_value = "dark"
+        probe.theme_preset_combo.findData.return_value = 1
+        probe.theme_preset_combo.currentText.return_value = "浅色"
+
+        with patch(
+            "smart_onmyoji_start.random.choice", return_value="light"
+        ) as choice:
+            MainWindow._roll_daily_theme(probe)
+
+        choice.assert_called_once()
+        probe.theme_preset_combo.setCurrentIndex.assert_called_once_with(1)
+        probe.theme_hint_label.setText.assert_called_once_with(
+            "今日随缘抽中「浅色」，点击保存后生效。"
+        )
+
+    def test_background_display_mode_recalculates_geometry(self):
+        from modules.ui import _ThemeBackgroundWidget
+
+        widget = _ThemeBackgroundWidget()
+        widget.resize(100, 100)
+        with tempfile.TemporaryDirectory() as folder_path:
+            image_path = os.path.join(folder_path, "background.png")
+            image = QtGui.QImage(200, 100, QtGui.QImage.Format_RGB32)
+            image.fill(QtGui.QColor("#73a9d8"))
+            self.assertTrue(image.save(image_path))
+
+            widget.set_theme_background(image_path, 100, "crop")
+            self.assertEqual(widget._source_rect, QtCore.QRect(50, 0, 100, 100))
+
+            widget.set_theme_background(image_path, 100, "fit")
+
+        self.assertEqual(widget._target_rect, QtCore.QRect(0, 25, 100, 50))
+        self.assertEqual(widget._scaled_background.size(), QtCore.QSize(100, 50))
+
+    def test_background_blur_can_be_applied_during_startup(self):
+        from modules.ui import _ThemeBackgroundWidget
+
+        widget = _ThemeBackgroundWidget()
+        widget.resize(100, 100)
+        with tempfile.TemporaryDirectory() as folder_path:
+            image_path = os.path.join(folder_path, "background.png")
+            image = QtGui.QImage(200, 100, QtGui.QImage.Format_RGB32)
+            image.fill(QtGui.QColor("#73a9d8"))
+            self.assertTrue(image.save(image_path))
+
+            widget.set_theme_background(image_path, 35, "crop", 8, 16)
+
+        self.assertEqual(widget._background_blur, 8)
+        self.assertFalse(widget._scaled_background.isNull())
+
+    def test_mid_level_background_blur_is_visibly_effective(self):
+        from modules.ui import _ThemeBackgroundWidget
+
+        widget = _ThemeBackgroundWidget()
+        widget.resize(256, 256)
+        with tempfile.TemporaryDirectory() as folder_path:
+            image_path = os.path.join(folder_path, "checkerboard.png")
+            image = QtGui.QImage(512, 512, QtGui.QImage.Format_RGB32)
+            for y in range(512):
+                for x in range(512):
+                    value = 255 if ((x // 16) + (y // 16)) % 2 else 0
+                    image.setPixelColor(x, y, QtGui.QColor(value, value, value))
+            self.assertTrue(image.save(image_path))
+
+            widget.set_theme_background(image_path, 100, "stretch", 0)
+            sharp = widget._scaled_background.toImage()
+            widget.set_theme_background(image_path, 100, "stretch", 13)
+            blurred = widget._scaled_background.toImage()
+
+        def standard_deviation(rendered_image):
+            values = [
+                rendered_image.pixelColor(x, y).red()
+                for y in range(0, rendered_image.height(), 2)
+                for x in range(0, rendered_image.width(), 2)
+            ]
+            average = sum(values) / len(values)
+            variance = sum((value - average) ** 2 for value in values) / len(values)
+            return variance ** 0.5
+
+        self.assertLess(
+            standard_deviation(blurred),
+            standard_deviation(sharp) * 0.5,
+        )
+
+    def test_picking_custom_accent_color_uses_dialog_color(self):
+        from smart_onmyoji_start import MainWindow
+
+        probe = Mock()
+        probe._accent_override = ""
+        probe._resolve_current_palette.return_value = {"ACCENT": "#abcdef"}
+        picked_color = QtGui.QColor("#123456")
+
+        with patch(
+            "smart_onmyoji_start.QColorDialog.getColor",
+            return_value=picked_color,
+        ) as get_color:
+            MainWindow._pick_accent_color(probe)
+
+        get_color.assert_called_once_with(
+            QtGui.QColor("#abcdef"), probe, "选择强调色"
+        )
+        self.assertEqual(probe._accent_override, "#123456")
+        probe.theme_accent_label.setText.assert_called_once_with("#123456")
+        probe._update_accent_preview.assert_called_once_with()
         probe._preview_theme_from_controls.assert_called_once_with()
 
     def test_background_is_applied_to_each_tab_and_log_panel(self):

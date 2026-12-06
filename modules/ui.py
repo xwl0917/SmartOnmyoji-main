@@ -391,7 +391,9 @@ class _ThemeBackgroundWidget(QtWidgets.QWidget):
         mode = mode if mode in _BG_MODES else "crop"
         blur = max(0, min(100, int(blur or 0)))
         darken = max(0, min(100, int(darken or 0)))
-        if image_path != self._background_path:
+        mode_changed = mode != self._background_mode
+        needs_resize = image_path != self._background_path
+        if needs_resize:
             pixmap = QtGui.QPixmap()
             if image_path:
                 pixmap = QtGui.QPixmap(image_path)
@@ -399,13 +401,14 @@ class _ThemeBackgroundWidget(QtWidgets.QWidget):
                     raise ValueError("无法读取背景图片：%s" % image_path)
             self._background_pixmap = pixmap
             self._background_path = image_path
-            self._resize_background()
         self._background_mode = mode
         if blur != self._background_blur:
             self._background_blur = blur
-            self._resize_background()
+            needs_resize = True
         self._background_darken = darken
         self._background_opacity = max(0, min(100, int(opacity))) / 100.0
+        if needs_resize or mode_changed:
+            self._resize_background()
         self.update()
 
     def resizeEvent(self, event):
@@ -414,7 +417,7 @@ class _ThemeBackgroundWidget(QtWidgets.QWidget):
 
     def _blur_factor(self):
         # 模糊百分比 -> 下采样倍率，倍率越大越模糊
-        return max(1, 2 + self._background_blur // 12)
+        return 2 + self._background_blur
 
     def _resize_background(self):
         if self._background_pixmap.isNull() or self.width() <= 0 or self.height() <= 0:
@@ -429,6 +432,7 @@ class _ThemeBackgroundWidget(QtWidgets.QWidget):
             size.width(),
             size.height(),
         )
+        base = self._background_pixmap
         if cache_key != self._blur_cache_key:
             self._blur_cache_key = cache_key
             if self._background_blur > 0:
