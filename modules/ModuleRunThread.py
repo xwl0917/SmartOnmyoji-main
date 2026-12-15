@@ -29,9 +29,10 @@ class GetActiveWindowThread(QtCore.QThread):
     """
     active_window_signal = QtCore.pyqtSignal(str)
 
-    def __init__(self, main_window_ui):
+    def __init__(self, main_window_ui, preserve_on_failure=False):
         super(GetActiveWindowThread, self).__init__()
         self.ui_info = main_window_ui
+        self.preserve_on_failure = preserve_on_failure
 
     # def run(self):
     #     hand_title, hand_num = HandleSet.get_active_window()  # 鼠标点击获取句柄编号和标题
@@ -49,13 +50,14 @@ class GetActiveWindowThread(QtCore.QThread):
             title, hwnd = HandleSet.get_active_window(self.ui_info.show_handle_title.text())
             if hwnd:
                 self.active_window_signal.emit(title)
-            else:
+            elif not self.preserve_on_failure:
                 self.active_window_signal.emit("未找到窗口")
         else:
             # 多开：获取所有匹配标题的窗口句柄
             window_list = HandleSet.get_all_windows_by_title(self.ui_info.show_handle_title.text())
             if not window_list:
-                self.active_window_signal.emit("0")
+                if not self.preserve_on_failure:
+                    self.active_window_signal.emit("0")
             else:
                 handle_str = ",".join(str(hwnd) for _, hwnd in window_list)
                 self.active_window_signal.emit(handle_str)

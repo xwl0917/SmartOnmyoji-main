@@ -36,7 +36,6 @@ from modules.ModuleHandleSet import HandleSet
 from modules.ModuleGetTargetInfo import GetTargetPicInfo
 from modules.ModuleImageOrderDialog import TemplateManagerDialog
 from modules.ModuleRunThread import MatchingThread, GetActiveWindowThread
-from modules.ModuleTemplateCapture import TemplateCaptureDialog, capture_screen_image
 from modules.ModuleV5MultiOpen import V5MultiOpen, is_32bit_exe
 from modules.ui import Ui_MainWindow
 
@@ -56,6 +55,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         super(MainWindow).__init__()
         self.setupUi(self)  # 继承UI类，下面进行信号与槽的绑定和修改
         self.matching_thread = None
+        self.thread_1 = None
 
         # 使用配置文件参数
         self.connect_mod_value = ui_info[0]
@@ -340,6 +340,11 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         # 异步检查更新，避免联网超时阻塞窗口显示
         self.update_status_signal.connect(self._on_update_status)
         threading.Thread(target=self._check_update_async, daemon=True).start()
+        if (
+            self.rd_btn_windows_mod.isChecked()
+            and self.show_handle_title.text().strip()
+        ):
+            self._start_handle_lookup(clear_run_log=False, preserve_on_failure=True)
 
     # 控制台消息重定向槽函数：先缓存，定时批量写入运行日志
     def output_write(self, text):
@@ -551,13 +556,26 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     # 获取目标窗体的槽函数
     def __on_click_btn_select_handle(self):
-        self._clear_run_log('')  # 清空运行日志
-        self.thread_1 = GetActiveWindowThread(self)
+        self._start_handle_lookup(clear_run_log=True)
+
+    def _start_handle_lookup(self, clear_run_log=True, preserve_on_failure=False):
+        if self.thread_1 is not None and self.thread_1.isRunning():
+            return
+        if clear_run_log:
+            self._clear_run_log('')
+        self.btn_select_handle.setEnabled(False)
+        self.thread_1 = GetActiveWindowThread(
+            self, preserve_on_failure=preserve_on_failure
+        )
         if self.process_num_one.isChecked():  # 如果单开
             self.thread_1.active_window_signal.connect(self.show_handle_title.setText)
         else:  # 如果多开
             self.thread_1.active_window_signal.connect(self.show_handle_num.setText)
+        self.thread_1.finished.connect(self._on_handle_lookup_finished)
         self.thread_1.start()
+
+    def _on_handle_lookup_finished(self):
+        self.btn_select_handle.setEnabled(self.rd_btn_windows_mod.isChecked())
 
     # 点击选择自定义文件夹
     def __on_click_btn_select_custom_path(self):
@@ -581,7 +599,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             folder_path,
             current_mark_name=self.custom_mark_image.currentData() or "",
             on_mark_set=self._set_custom_mark_image,
-            capture_opener=self._open_capture_dialog,
+            capture_source=self._get_capture_source,
+            on_capture_saved=self._refresh_main_target_images,
+            on_image_renamed=self._refresh_main_target_images,
             parent=self,
         )
         if dialog.exec_():
@@ -596,9 +616,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         if index >= 0:
             self.custom_mark_image.setCurrentIndex(index)
 
-    # 采集模板：抓取目标画面，框选区域保存为当前目标目录的模板；
-    # 供管理对话框的 capture_opener 回调调用，返回保存路径或 None
-    def _open_capture_dialog(self, folder_path):
+    # 供模板管理对话框读取截图模式和目标窗口句柄；实际截图在工作线程中完成
+    def _get_capture_source(self):
         connect_mod = (
             "Windows程序" if self.rd_btn_windows_mod.isChecked() else "Android-手机"
         )
@@ -614,24 +633,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
                         continue
                     if hwnd:
                         break
-        try:
-            image, source = capture_screen_image(connect_mod, hwnd)
-        except ValueError as error:
-            print("<br>采集模板：%s" % error)
-            return None
-
-        dialog = TemplateCaptureDialog(folder_path, image, source, self)
-        if dialog.exec_() and dialog.saved_path:
-            self._refresh_main_target_images()
-            print(
-                "<br>采集模板：已保存 [ %s ]%s，开始匹配后生效。"
-                % (
-                    dialog.saved_path,
-                    "，flag 已写入 img_pos.json" if dialog.saved_flag else "",
-                )
-            )
-            return dialog.saved_path
-        return None
+        return connect_mod, hwnd
 
     # ---- 程序多开（启动外部程序） ---------------------------------- #
     def _save_multi_open_config(self):

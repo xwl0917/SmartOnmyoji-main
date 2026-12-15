@@ -1,12 +1,20 @@
 # -*- coding: utf-8 -*-
 """图片识别顺序设置与模板图片管理对话框。"""
+import json
 import os
+import tempfile
 
 import cv2
 import numpy as np
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from modules.ModuleFlowBody import find_flow_references, remove_flow_steps
+from modules.ModuleFlowBody import (
+    FLOW_BODY_FILE,
+    find_flow_references,
+    load_flow_config,
+    remove_flow_steps,
+    validate_flow_nodes,
+)
 from modules.ModuleGetTargetInfo import (
     apply_image_order,
     list_target_image_files,
@@ -16,8 +24,11 @@ from modules.ModuleGetTargetInfo import (
 )
 from modules.ModuleTemplateCapture import (
     _RegionSelectLabel,
+    TemplateCaptureDialog,
+    capture_screen_image,
     read_img_pos_entry,
     remove_img_pos_entry,
+    sanitize_image_name,
     update_img_pos_entry,
 )
 
@@ -41,6 +52,24 @@ def _threshold_percent(value, default):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         value = default
     return min(100.0, max(50.0, float(value) * 100.0))
+
+
+class _CaptureScreenThread(QtCore.QThread):
+    captured = QtCore.pyqtSignal(object, str)
+    failed = QtCore.pyqtSignal(str)
+
+    def __init__(self, connect_mod, hwnd, parent=None):
+        super(_CaptureScreenThread, self).__init__(parent)
+        self.connect_mod = connect_mod
+        self.hwnd = hwnd
+
+    def run(self):
+        try:
+            image, source = capture_screen_image(self.connect_mod, self.hwnd)
+        except Exception as error:
+            self.failed.emit(str(error) or error.__class__.__name__)
+            return
+        self.captured.emit(image, source)
 
 
 class _TextRegionPickerDialog(QtWidgets.QDialog):
@@ -358,11 +387,162 @@ def _image_stem(relative_key):
     return os.path.splitext(os.path.basename(relative_key))[0]
 
 
+def _atomic_write_bytes(file_path, content):
+    temporary_path = None
+    try:
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=".template_rename_", suffix=".tmp",
+            dir=os.path.dirname(file_path),
+        )
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
+        os.replace(temporary_path, file_path)
+        temporary_path = None
+    finally:
+        if temporary_path and os.path.exists(temporary_path):
+            os.remove(temporary_path)
+
+
+def _rename_template_image(folder_path, relative_key, requested_name):
+    relative_key = str(relative_key or "").replace("\\", "/").strip()
+    path_parts = relative_key.split("/")
+    if (
+        not relative_key
+        or os.path.isabs(relative_key)
+        or any(part in ("", ".", "..") for part in path_parts)
+    ):
+        raise ValueError("模板图片路径无效")
+
+    old_stem, extension = os.path.splitext(os.path.basename(relative_key))
+    new_stem = sanitize_image_name(requested_name)
+    new_relative_key = os.path.join(
+        os.path.dirname(relative_key), new_stem + extension
+    ).replace("\\", "/")
+    old_path = os.path.join(folder_path, *path_parts)
+    new_path = os.path.join(folder_path, *new_relative_key.split("/"))
+    if not os.path.isfile(old_path):
+        raise ValueError("模板图片不存在：%s" % relative_key)
+    if os.path.normcase(os.path.abspath(old_path)) == os.path.normcase(
+        os.path.abspath(new_path)
+    ):
+        return relative_key, old_stem, old_stem
+    if os.path.exists(new_path):
+        raise ValueError("同名模板图片已存在：%s" % new_relative_key)
+
+    original_config = {}
+    updated_config = {}
+
+    order_path = os.path.join(folder_path, "img_order.json")
+    if os.path.isfile(order_path):
+        with open(order_path, "rb") as handle:
+            original_config[order_path] = handle.read()
+        try:
+            order_data = json.loads(
+                original_config[order_path].decode("utf-8-sig")
+            )
+        except (UnicodeError, ValueError) as error:
+            raise ValueError("读取 img_order.json 失败：%s" % error)
+        if isinstance(order_data, dict):
+            order = order_data.get("order", [])
+        elif isinstance(order_data, list):
+            order = order_data
+        else:
+            raise ValueError("读取 img_order.json 失败：格式无效")
+        if not isinstance(order, list):
+            raise ValueError("读取 img_order.json 失败：order 必须是列表")
+        order_updated = False
+        for index, key in enumerate(order):
+            if str(key or "").replace("\\", "/").strip() == relative_key:
+                order[index] = new_relative_key
+                order_updated = True
+        if order_updated:
+            updated_config[order_path] = (
+                json.dumps(order_data, ensure_ascii=False, indent=2) + "\n"
+            ).encode("utf-8")
+
+    pos_path = os.path.join(folder_path, "img_pos.json")
+    if os.path.isfile(pos_path):
+        with open(pos_path, "rb") as handle:
+            original_config[pos_path] = handle.read()
+        try:
+            pos_data = json.loads(original_config[pos_path].decode("utf-8-sig"))
+        except (UnicodeError, ValueError) as error:
+            raise ValueError("读取 img_pos.json 失败：%s" % error)
+        if not isinstance(pos_data, list):
+            raise ValueError("读取 img_pos.json 失败：根节点必须是列表")
+        if any(
+            isinstance(entry, dict)
+            and entry.get("name") == new_stem
+            and new_stem != old_stem
+            for entry in pos_data
+        ):
+            raise ValueError("img_pos.json 中已存在同名模板配置：%s" % new_stem)
+        pos_updated = False
+        for entry in pos_data:
+            if isinstance(entry, dict) and entry.get("name") == old_stem:
+                entry["name"] = new_stem
+                pos_updated = True
+        if pos_updated:
+            updated_config[pos_path] = (
+                json.dumps(pos_data, ensure_ascii=False, indent=4) + "\n"
+            ).encode("utf-8")
+
+    flow_path = os.path.join(folder_path, FLOW_BODY_FILE)
+    if os.path.isfile(flow_path):
+        with open(flow_path, "rb") as handle:
+            original_config[flow_path] = handle.read()
+        try:
+            nodes = load_flow_config(folder_path)
+        except ValueError as error:
+            raise ValueError("读取 img_flow.json 失败：%s" % error)
+        flow_updated = False
+        for node in nodes:
+            for step in node["steps"]:
+                if step["image"] == relative_key:
+                    step["image"] = new_relative_key
+                    flow_updated = True
+        if flow_updated:
+            updated_config[flow_path] = (
+                json.dumps(
+                    {"version": 2, "nodes": validate_flow_nodes(nodes)},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n"
+            ).encode("utf-8")
+
+    os.rename(old_path, new_path)
+    written_paths = []
+    try:
+        for file_path, content in updated_config.items():
+            _atomic_write_bytes(file_path, content)
+            written_paths.append(file_path)
+    except Exception as error:
+        rollback_errors = []
+        for file_path in reversed(written_paths):
+            try:
+                _atomic_write_bytes(file_path, original_config[file_path])
+            except OSError as rollback_error:
+                rollback_errors.append(str(rollback_error))
+        try:
+            os.rename(new_path, old_path)
+        except OSError as rollback_error:
+            rollback_errors.append(str(rollback_error))
+        if rollback_errors:
+            raise OSError(
+                "重命名失败且回滚不完整：%s；%s"
+                % (error, "；".join(rollback_errors))
+            )
+        raise
+
+    return new_relative_key, old_stem, new_stem
+
+
 class TemplateManagerDialog(ImageOrderDialog):
     """模板图片管理：识别顺序、采集、删除、精度、自定义 mark 一站式操作。
 
     在 ImageOrderDialog 基础上增加：
-      - 采集模板：调用 capture_opener(folder_path) 回调（主窗口提供截图流程）
+      - 采集模板：后台抓取目标画面，完成后在主线程打开框选窗口
       - 识别精度：按模板设置整体阈值与文字区域校验
       - 删除选中：删图片文件并同步清理 img_order.json / img_pos.json /
         img_flow.json 中的引用（节点开始图片被引用时阻止删除）
@@ -372,10 +552,15 @@ class TemplateManagerDialog(ImageOrderDialog):
     """
 
     def __init__(self, folder_path, current_mark_name="", on_mark_set=None,
-                 capture_opener=None, parent=None):
+                 capture_source=None, on_capture_saved=None,
+                 on_image_renamed=None, parent=None):
         self.current_mark_name = current_mark_name or ""
         self.on_mark_set = on_mark_set
-        self.capture_opener = capture_opener
+        self.capture_source = capture_source
+        self.on_capture_saved = on_capture_saved
+        self.on_image_renamed = on_image_renamed
+        self._capture_thread = None
+        self._capture_in_progress = False
         super(TemplateManagerDialog, self).__init__(folder_path, parent)
         self.setWindowTitle("模板图片管理")
         self.resize(900, 640)
@@ -391,6 +576,7 @@ class TemplateManagerDialog(ImageOrderDialog):
         self.capture_btn = QtWidgets.QPushButton("采集模板")
         self.precision_btn = QtWidgets.QPushButton("设置识别精度")
         self.delete_btn = QtWidgets.QPushButton("删除选中")
+        self.rename_btn = QtWidgets.QPushButton("重命名")
         self.mark_set_btn = QtWidgets.QPushButton("设为mark")
         self.mark_clear_btn = QtWidgets.QPushButton("取消mark")
         self.mark_status_label = QtWidgets.QLabel()
@@ -402,10 +588,18 @@ class TemplateManagerDialog(ImageOrderDialog):
         toolbar_row.addStretch(1)
         toolbar_row.addWidget(self.mark_status_label)
         self.layout().insertLayout(1, toolbar_row)
+        rename_row = QtWidgets.QHBoxLayout()
+        rename_row.addWidget(self.rename_btn)
+        rename_row.addWidget(
+            QtWidgets.QLabel("修改选中模板名称（保留扩展名）")
+        )
+        rename_row.addStretch(1)
+        self.layout().insertLayout(2, rename_row)
 
         self.capture_btn.clicked.connect(self._on_capture)
         self.precision_btn.clicked.connect(self._configure_precision)
         self.delete_btn.clicked.connect(self._delete_selected)
+        self.rename_btn.clicked.connect(self._rename_selected)
         self.mark_set_btn.clicked.connect(lambda: self._set_mark(False))
         self.mark_clear_btn.clicked.connect(lambda: self._set_mark(True))
 
@@ -450,16 +644,120 @@ class TemplateManagerDialog(ImageOrderDialog):
         self._apply_mark_prefixes()
         self._refresh_mark_status()
 
+    def _rename_selected(self):
+        item = self.list_widget.currentItem()
+        if item is None:
+            QtWidgets.QMessageBox.information(
+                self, "未选择图片", "请先在列表中选择要重命名的模板。"
+            )
+            return
+
+        old_key = item.data(QtCore.Qt.UserRole)
+        old_stem = _image_stem(old_key)
+        requested_name, accepted = QtWidgets.QInputDialog.getText(
+            self,
+            "重命名模板",
+            "请输入新名称（扩展名保持不变）：",
+            QtWidgets.QLineEdit.Normal,
+            old_stem,
+        )
+        if not accepted:
+            return
+
+        try:
+            new_key, previous_stem, new_stem = _rename_template_image(
+                self.folder_path, old_key, requested_name
+            )
+        except (OSError, ValueError) as error:
+            QtWidgets.QMessageBox.warning(
+                self, "重命名失败", str(error)
+            )
+            return
+        if new_key == old_key:
+            return
+
+        if self.current_mark_name == previous_stem:
+            self.current_mark_name = new_stem
+            if self.on_mark_set is not None:
+                self.on_mark_set(new_stem)
+        self._load_images()
+        self._apply_mark_prefixes()
+        self._refresh_mark_status()
+        for index in range(self.list_widget.count()):
+            if self.list_widget.item(index).data(QtCore.Qt.UserRole) == new_key:
+                self.list_widget.setCurrentRow(index)
+                break
+        if self.on_image_renamed is not None:
+            self.on_image_renamed(self.current_mark_name)
+        QtWidgets.QMessageBox.information(
+            self, "重命名完成", "模板已重命名为：\n%s" % new_key
+        )
+
     # ---- 采集 ------------------------------------------------------- #
     def _on_capture(self):
-        if self.capture_opener is None:
-            return
-        saved = self.capture_opener(self.folder_path)
-        if saved:
-            self._load_images()
-            QtWidgets.QMessageBox.information(
-                self, "采集完成", "已保存模板：\n%s" % saved
+        if self.capture_source is None:
+            QtWidgets.QMessageBox.warning(
+                self, "采集失败", "采集功能未初始化，请重新打开模板管理。"
             )
+            return
+        try:
+            connect_mod, hwnd = self.capture_source()
+        except Exception as error:
+            print("<br>采集模板：%s" % error)
+            QtWidgets.QMessageBox.warning(self, "采集失败", str(error))
+            return
+
+        self._capture_in_progress = True
+        self.capture_btn.setEnabled(False)
+        self.capture_btn.setText("正在截图…")
+        self.save_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(False)
+        self._capture_thread = _CaptureScreenThread(connect_mod, hwnd, self)
+        self._capture_thread.captured.connect(self._on_capture_ready)
+        self._capture_thread.failed.connect(self._on_capture_failed)
+        self._capture_thread.finished.connect(self._on_capture_thread_finished)
+        self._capture_thread.start()
+
+    def _on_capture_ready(self, image, source):
+        dialog = TemplateCaptureDialog(self.folder_path, image, source, self)
+        if dialog.exec_() and dialog.saved_path:
+            self._load_images()
+            if self.on_capture_saved is not None:
+                self.on_capture_saved()
+            print(
+                "<br>采集模板：已保存 [ %s ]%s，开始匹配后生效。"
+                % (
+                    dialog.saved_path,
+                    "，flag 已写入 img_pos.json" if dialog.saved_flag else "",
+                )
+            )
+            QtWidgets.QMessageBox.information(
+                self, "采集完成", "已保存模板：\n%s" % dialog.saved_path
+            )
+
+    def _on_capture_failed(self, message):
+        print("<br>采集模板：%s" % message)
+        QtWidgets.QMessageBox.warning(self, "采集失败", message)
+
+    def _on_capture_thread_finished(self):
+        self._capture_in_progress = False
+        self.capture_btn.setEnabled(True)
+        self.capture_btn.setText("采集模板")
+        self.save_btn.setEnabled(True)
+        self.cancel_btn.setEnabled(True)
+        self._capture_thread.deleteLater()
+        self._capture_thread = None
+
+    def reject(self):
+        if self._capture_in_progress:
+            return
+        super(TemplateManagerDialog, self).reject()
+
+    def closeEvent(self, event):
+        if self._capture_in_progress:
+            event.ignore()
+            return
+        super(TemplateManagerDialog, self).closeEvent(event)
 
     def _configure_precision(self):
         item = self.list_widget.currentItem()
